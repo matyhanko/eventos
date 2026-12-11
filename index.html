@@ -2,13 +2,14 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Acomodo de familias</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
-:root{--ink:#1d2433;--mute:#667085;--line:#d5dae3;--bg:#eef1f6;--panel:#fff;--table:#cfd4dd;--accent:#1f5eff;--ok:#12805c}
+:root{--ink:#1d2433;--mute:#667085;--line:#d5dae3;--bg:#eef1f6;--panel:#fff;--table:#cfd4dd;--accent:#1f5eff;--ok:#12805c;--n:4;--sw:34px;--sh:30px;--bw:44px;--cg:44px;--tab:58px}
+html{-webkit-text-size-adjust:100%}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.4 "Atkinson Hyperlegible",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
 button,input,select{font:inherit;color:inherit}
@@ -17,13 +18,14 @@ button:hover{border-color:var(--accent)}
 button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
 button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:1px}
-#login{max-width:340px;margin:18vh auto;background:var(--panel);padding:24px;border-radius:10px;display:grid;gap:10px}
+#login{width:calc(100% - 32px);max-width:340px;margin:18vh auto;background:var(--panel);padding:24px;border-radius:10px;display:grid;gap:10px}
 #login h1{margin:0 0 4px;font-size:20px}
-#login input{padding:9px;border:1px solid var(--line);border-radius:6px}
+#login input{padding:9px;border:1px solid var(--line);border-radius:6px;font-size:16px}
 #err{color:#b42318;min-height:1.2em;margin:0}
-#app{display:none;height:100vh;grid-template-columns:330px 1fr}
+#app{display:none;height:100vh;height:100dvh;grid-template-columns:330px 1fr}
 aside{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 .top{padding:12px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+.top input,.top select{padding:7px;border:1px solid var(--line);border-radius:6px;background:#fff;min-width:0}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center}
 .stats b{display:block;font-size:20px}.stats span{font-size:12px;color:var(--mute)}
 .row{display:flex;gap:6px;flex-wrap:wrap}
@@ -35,40 +37,36 @@ aside{background:var(--panel);border-right:1px solid var(--line);display:flex;fl
 .fam small{color:var(--mute);display:block}
 .fam .ok{color:var(--ok);font-weight:700}
 .fam .miss{color:#b54708;font-weight:700}
-.ctl{display:flex;gap:4px;align-items:center}
-.ctl button{padding:2px 8px}
-main{overflow:auto;padding:20px}
+main{overflow:auto;padding:20px;min-height:0}
 .bar button{flex:0 0 auto}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 #hint{color:var(--mute);flex:1;min-width:200px}
-#plan{display:flex;gap:44px;align-items:flex-end;width:max-content;padding:4px}
+#wrap{width:max-content;max-width:none}
+#plan{display:flex;gap:var(--cg);align-items:flex-end;width:max-content;padding:4px;user-select:none}
+#stage{margin-top:10px;padding:10px;text-align:center;font-weight:700;letter-spacing:.15em;background:var(--ink);color:#fff;border-radius:6px}
 .grp{display:flex;flex-direction:column;align-items:center;gap:3px}
-.tbl{display:grid;grid-template-columns:auto 44px auto;gap:3px}
-.tbl.t{align-items:stretch}
+.tbl{display:grid;grid-template-columns:auto var(--bw) auto;gap:3px}
 .col{display:grid;gap:3px}
 .body{background:var(--table);border-top:1px solid #6b7280;border-radius:2px}
-.seat{width:34px;height:30px;border:1px solid transparent;border-radius:4px;display:grid;place-items:center;font-weight:700;font-size:14px;cursor:pointer;background:#fff;color:#9aa3b2;border-color:var(--line);padding:0}
+.seat{position:relative;width:var(--sw);height:var(--sh);border:1px solid var(--line);border-radius:4px;display:grid;place-items:center;font-weight:700;font-size:clamp(10px,calc(var(--sw)*.42),14px);cursor:pointer;background:#fff;color:#9aa3b2;padding:0}
 .seat.extra{background:#111;color:#fff;border-color:#111}
-.seat.full{color:#1d2433;border-color:transparent}
+.seat.reserved{border:2px solid var(--accent);color:var(--accent);background:#eaf0ff}
+.seat.full{color:#1d2433;border-color:transparent;cursor:grab}
 .seat.mine{outline:3px solid var(--ink);outline-offset:1px;z-index:1}
 .seat.dim{opacity:.35}
 .seat.extra.full{border:2px solid #111}
 .edit .seat{border-style:dashed}
-#plan{user-select:none}
 .ghost{position:fixed;z-index:50;pointer-events:none;padding:6px 10px;background:var(--ink);color:#fff;border-radius:6px;font-weight:700}
 .seat.drop{outline:3px solid var(--accent);outline-offset:1px}
-.seat.full{cursor:grab}
-.seat{position:relative}
 .seat.seated::after{content:"✓";position:absolute;top:-5px;right:-5px;width:14px;height:14px;border-radius:50%;background:var(--ok);color:#fff;font-size:10px;line-height:14px}
-.lbl{font-size:11px;color:var(--mute)}
 #app.show{display:grid}
 #tabs{display:none}
 .ov{position:fixed;inset:0;background:rgba(15,20,35,.5);display:flex;align-items:center;justify-content:center;z-index:200;padding:12px}
 .ov[hidden]{display:none}
 .ov .box,#sheet{background:#fff;border-radius:12px;padding:16px;width:min(440px,100%);display:grid;gap:12px}
-.ov input{padding:10px;border:1px solid var(--line);border-radius:6px}
+.ov input{padding:10px;border:1px solid var(--line);border-radius:6px;font-size:16px}
 #modal{z-index:100}
-#sheet{max-height:88vh;overflow:auto;align-content:start}
+#sheet{max-height:88vh;max-height:88dvh;overflow:auto;align-content:start}
 .sh-head{display:flex;gap:10px;align-items:center}
 .sh-head .chip{width:44px;height:44px;font-size:20px}
 .sh-head h2{margin:0;font-size:19px;flex:1}
@@ -82,21 +80,27 @@ main{overflow:auto;padding:20px}
 button.danger{color:#b42318;border-color:#f1b5ae}
 .where div{padding:2px 0}
 @media(max-width:820px){
-  #app.show{display:block;height:calc(100vh - 58px)}
-  #app aside,#app main{height:calc(100vh - 58px)}
+  :root{--cg:8px;--bw:16px;--tab:calc(58px + env(safe-area-inset-bottom,0px));
+    --sw:max(20px,calc((100vw - 20px - (var(--n) - 1)*var(--cg) - var(--n)*(var(--bw) + 6px))/(var(--n)*2)));
+    --sh:calc(var(--sw)*.92)}
+  body{overflow-x:hidden}
+  #app.show{display:block;height:calc(100vh - var(--tab));height:calc(100dvh - var(--tab))}
+  #app aside,#app main{height:calc(100vh - var(--tab));height:calc(100dvh - var(--tab))}
   #app aside{border-right:0}
   #app[data-v="plan"] aside{display:none}
   #app[data-v="list"] main{display:none}
-  .in #tabs{display:flex;position:fixed;bottom:0;left:0;right:0;height:58px;background:#fff;border-top:1px solid var(--line);z-index:20}
+  .in #tabs{display:flex;position:fixed;bottom:0;left:0;right:0;height:var(--tab);padding-bottom:env(safe-area-inset-bottom,0px);background:#fff;border-top:1px solid var(--line);z-index:20}
   #tabs button{flex:1;border:0;border-radius:0;font-weight:700;font-size:16px}
   #tabs button.on{color:var(--accent);box-shadow:inset 0 3px var(--accent)}
   #modal{align-items:flex-end;padding:0}
-  #modal #sheet{border-radius:16px 16px 0 0;width:100%;max-height:85vh;padding-bottom:24px}
+  #modal #sheet{border-radius:16px 16px 0 0;width:100%;max-height:85dvh;padding-bottom:24px}
   main{padding:10px}
-  #plan{gap:20px}
-  .tbl{grid-template-columns:auto 24px auto}
-  .seat{width:30px;height:28px;font-size:13px}
-  .bar button{padding:8px 10px}
+  #wrap{width:100%}
+  #plan{width:100%;justify-content:center;padding:4px 0}
+  .bar{gap:6px}
+  .bar button{flex:1 1 auto;padding:9px 10px;font-size:14px}
+  #hint{flex:1 1 100%;font-size:14px}
+  .top input,.top select{font-size:16px}
   .fam{padding:12px}
 }
 </style>
@@ -123,7 +127,7 @@ button.danger{color:#b42318;border-color:#f1b5ae}
           <option value="arrived">Ya sentadas</option>
           <option value="notarrived">Faltan por sentar</option>
         </select>
-        <label class="row" style="flex:0 0 auto;align-items:center"><button id="csvbtn">Importar CSV</button></label>
+        <button id="csvbtn" style="flex:0 0 auto">Importar CSV</button>
         <button id="delAll" style="flex:0 0 auto">Borrar todas</button>
         <input id="csv" type="file" accept=".csv,text/csv,text/plain" hidden>
       </div>
@@ -142,7 +146,10 @@ button.danger{color:#b42318;border-color:#f1b5ae}
       <button id="resetAll">Reubicar todas desde cero</button>
       <button id="editBtn">Modo editar sillas</button>
     </div>
-    <div id="plan"></div>
+    <div id="wrap">
+      <div id="plan"></div>
+      <div id="stage">ESCENARIO</div>
+    </div>
   </main>
 </div>
 
@@ -152,46 +159,52 @@ button.danger{color:#b42318;border-color:#f1b5ae}
 <script>
 /* ============ 1) CONFIGURACIÓN (edita aquí) ============ */
 const CFG = {
-  URL:   "https://pihjhwmsifiazhegbwzz.supabase.co",   // Supabase > Project Settings > API > Project URL
-  KEY:   "sb_publishable_tE-JQSMYS8jcdrFW08FiOQ_s-yumbCt",                // Supabase > Project Settings > API > anon public
-  EMAIL: "matyhanko@gmail.com"                 // el usuario que creas en Supabase > Authentication
+  URL:   "https://pihjhwmsifiazhegbwzz.supabase.co",
+  KEY:   "sb_publishable_tE-JQSMYS8jcdrFW08FiOQ_s-yumbCt",
+  EMAIL: "matyhanko@gmail.com"
 };
 
 /* ============ 2) PLANO (edita aquí) ============
-   Cada fila de LAYOUT es una columna de mesas unidas, de arriba hacia abajo.
-   id: nombre corto (A, B, C…) · tables: cuántas mesas tiene
-   side: sillas por lado en cada mesa · top / bot: silla en cada cabecera (1 = sí, 0 = no)
-   acc: true = la silla de abajo es de accesibilidad ♿
-   extra: sillas que empiezan como "E" (extras). También puedes marcarlas con el Modo editar sillas.
-   Id de silla: A-0-L2 = columna A, mesa 0, lado izquierdo, silla 2 · A-top / A-bot = cabeceras */
+   Cada elemento de LAYOUT es una columna de mesas unidas, de arriba (atrás) hacia abajo (ESCENARIO).
+   id: nombre corto · tables: cuántas mesas · side: sillas por lado en cada mesa
+   top / bot: silla en cada cabecera (1 = sí) · gap: 1 = una silla en el espacio entre cada dos mesas
+   reserved: true = la silla de la cabecera de abajo (♿) se deja libre y NO se asigna sola
+   extra: sillas que empiezan como "E" (extras), quedan atrás.
+   Id de silla: A-0-L2 = columna A, mesa 0, lado izquierdo, silla 2 · A-g0 = entre mesa 0 y 1 · A-top / A-bot = cabeceras */
 const LAYOUT = [
-  {id:"A", tables:9,  side:4, top:1, bot:1, acc:true,
-   extra:["A-top","A-0-L0","A-0-L1","A-0-R0","A-0-R1","A-0-R2","A-0-R3"]},
-  {id:"B", tables:10, side:4, top:1, bot:1, acc:true, extra:[]},
-  {id:"C", tables:9,  side:4, top:1, bot:1, extra:[]},
-  {id:"D", tables:8,  side:4, top:1, bot:1, extra:[]}
+  {id:"A", tables:9,  side:3, top:1, bot:1, gap:1, reserved:true,
+   extra:["A-top","A-0-L0","A-0-L1","A-0-R0","A-0-R1","A-0-R2"]},
+  {id:"B", tables:10, side:3, top:1, bot:1, gap:1, extra:[]},
+  {id:"C", tables:9,  side:3, top:1, bot:1, gap:1, extra:[]},
+  {id:"D", tables:8,  side:3, top:1, bot:1, gap:1, extra:[]}
 ];
+document.documentElement.style.setProperty("--n", LAYOUT.length);
 
 /* ============ Código ============ */
 const sb = supabase.createClient(CFG.URL, CFG.KEY);
 const $ = s => document.querySelector(s);
 let seats = {}, fams = {}, sel = null, editMode = false, moving = false, justDragged = false, drag = null, hl = null, modalFam = null, marks = new Set();
-const CLAVE = "lolis"; // contraseña para acciones importantes (ubicar a todas, borrar todas)
+const CLAVE = "lolis"; // contraseña para acciones importantes
 
-// Lista de todas las sillas definidas en LAYOUT
-const defs = [];
+/* Todas las sillas. y = distancia al escenario (0 = cabecera pegada al escenario; crece hacia atrás) */
+const defs = [], info = {};
 LAYOUT.forEach(g => {
   const ex = new Set(g.extra || []);
-  const add = (id, t) => defs.push({id, table: g.id + "-" + t, extra: ex.has(id)});
-  if (g.top) add(g.id + "-top", -1);
-  for (let t = 0; t < g.tables; t++)
-    for (let i = 0; i < g.side; i++) { add(`${g.id}-${t}-L${i}`, t); add(`${g.id}-${t}-R${i}`, t); }
-  if (g.bot) add(g.id + "-bot", g.tables);
+  const yT = t => 1 + 2 * (g.tables - 1 - t);
+  const add = (id, table, y, o = {}) => { const d = {id, table: g.id + "-" + table, extra: ex.has(id), y, col: g.id, ...o}; defs.push(d); info[id] = d; };
+  if (g.top) add(g.id + "-top", "top", 2 * g.tables);
+  for (let t = 0; t < g.tables; t++) {
+    for (let i = 0; i < g.side; i++) { add(`${g.id}-${t}-L${i}`, t, yT(t), {side: "L", idx: i}); add(`${g.id}-${t}-R${i}`, t, yT(t), {side: "R", idx: i}); }
+    if (g.gap && t < g.tables - 1) add(`${g.id}-g${t}`, "g" + t, yT(t) - 1);
+  }
+  if (g.bot) add(g.id + "-bot", "bot", 0, {reserved: !!g.reserved});
 });
+const defIds = new Set(defs.map(d => d.id));
 
 const color = (n, l = 72) => `hsl(${(n * 137.5) % 360} 78% ${l}%)`;
 const seatedOf = n => Object.values(seats).filter(s => s.family === n).length;
 const famList = () => Object.keys(fams).map(Number).sort((a, b) => a - b);
+const isFree = id => { const s = seats[id], d = info[id]; return !!(s && d && s.family == null && s.kind !== "extra" && !d.reserved); };
 
 /* ---- Entrada con contraseña ---- */
 $("#login").onsubmit = async e => {
@@ -206,9 +219,11 @@ sb.auth.getSession().then(({data}) => { if (data.session) start(); });
 async function start() {
   $("#login").style.display = "none";
   $("#app").classList.add("show"); document.body.classList.add("in"); setView("list");
-  // Crea en la base las sillas nuevas que existan en LAYOUT
   const {data: ex} = await sb.from("seats").select("id");
   const have = new Set((ex || []).map(r => r.id));
+  // Sillas que ya no existen en el plano (por ejemplo la 4.ª de cada lado): se quitan
+  const stale = [...have].filter(id => !defIds.has(id));
+  if (stale.length) await sb.from("seats").delete().in("id", stale);
   const missing = defs.filter(d => !have.has(d.id)).map(d => ({id: d.id, kind: d.extra ? "extra" : "normal"}));
   if (missing.length) {
     const ins = await sb.from("seats").insert(missing);
@@ -216,12 +231,12 @@ async function start() {
   }
   const [s, f] = await Promise.all([sb.from("seats").select("*"), sb.from("families").select("*")]);
   if (s.error || f.error) alert("Error al cargar: " + (s.error || f.error).message);
-  (s.data || []).forEach(r => seats[r.id] = r);
+  (s.data || []).filter(r => defIds.has(r.id)).forEach(r => seats[r.id] = r);
   (f.data || []).forEach(r => fams[r.num] = r);
   render();
   sb.channel("evento")
     .on("postgres_changes", {event: "*", schema: "public", table: "seats"}, p => {
-      if (p.eventType === "DELETE") delete seats[p.old.id]; else seats[p.new.id] = p.new; render();
+      if (p.eventType === "DELETE") delete seats[p.old.id]; else if (defIds.has(p.new.id)) seats[p.new.id] = p.new; render();
     })
     .on("postgres_changes", {event: "*", schema: "public", table: "families"}, p => {
       if (p.eventType === "DELETE") delete fams[p.old.num]; else fams[p.new.num] = p.new; render();
@@ -231,19 +246,20 @@ async function start() {
 
 /* ---- Dibujo ---- */
 function seatEl(id) {
-  const s = seats[id] || {kind: "normal", family: null};
+  const s = seats[id] || {kind: "normal", family: null}, d = info[id] || {};
   const b = document.createElement("button");
   b.className = "seat" + (s.kind === "extra" ? " extra" : "");
   b.title = id; b.dataset.id = id;
   if (s.family != null) {
     b.classList.add("full");
     if (marks.has(id)) { b.style.background = color(s.family); b.classList.add("seated"); }
-    else { b.style.background = color(s.family, 93); b.style.border = `2px dashed ${s.kind === "extra" ? "#111" : color(s.family, 45)}`; b.classList.add("placed"); }
+    else { b.style.background = color(s.family, 93); b.style.border = `2px dashed ${s.kind === "extra" ? "#111" : color(s.family, 45)}`; }
     b.textContent = s.family;
     const focus = sel != null ? sel : hl;
     if (focus === s.family) b.classList.add("mine");
     else if (focus != null) b.classList.add("dim");
-  } else b.textContent = s.kind === "extra" ? "E" : "";
+  } else if (d.reserved) { b.classList.add("reserved"); b.textContent = "♿"; b.title = id + " · reservada para accesibilidad"; }
+  else b.textContent = s.kind === "extra" ? "E" : "";
   b.onclick = () => clickSeat(id);
   b.onpointerdown = e => startDrag(e, id);
   return b;
@@ -260,12 +276,9 @@ function renderPlan() {
       L.className = R.className = "col"; M.className = "body";
       for (let i = 0; i < g.side; i++) { L.append(seatEl(`${g.id}-${t}-L${i}`)); R.append(seatEl(`${g.id}-${t}-R${i}`)); }
       row.append(L, M, R); col.append(row);
+      if (g.gap && t < g.tables - 1) col.append(seatEl(`${g.id}-g${t}`));
     }
-    if (g.bot) {
-      const b = seatEl(g.id + "-bot");
-      if (g.acc && !b.textContent) b.textContent = "♿";
-      col.append(b);
-    }
+    if (g.bot) col.append(seatEl(g.id + "-bot"));
     plan.append(col);
   });
 }
@@ -293,7 +306,7 @@ function renderStats() {
   const all = Object.values(fams), people = all.reduce((a, f) => a + f.size, 0);
   const seated = Object.values(seats).filter(s => s.family != null).length;
   const sat = famList().reduce((a, n) => a + satOf(n), 0);
-  const free = defs.filter(d => seats[d.id] && seats[d.id].family == null && seats[d.id].kind !== "extra").length;
+  const free = defs.filter(d => isFree(d.id)).length;
   $("#stats").innerHTML = [[people, "personas"], [seated, "ubicadas"], [sat, "sentadas"], [free, "libres"]]
     .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
 }
@@ -306,7 +319,7 @@ function renderBar() {
   $("#hint").textContent = editMode ? "Modo editar: toca una silla para marcarla o desmarcarla como extra (E)."
     : moving ? "Toca la silla donde debe EMPEZAR la familia (se acomoda hacia abajo en esa fila)."
     : has ? `Familia ${sel} seleccionada. Toca una silla para sentarla, o arrastra la familia con el mouse. Toca una silla suya para liberarla.`
-    : "Toca una familia para ver sus datos. Silla punteada = ubicada. Silla sólida con ✓ = sentada.";
+    : "Toca una familia para ver sus datos. Silla punteada = ubicada. Silla sólida con ✓ = sentada. El escenario está abajo.";
 }
 let raf; function render() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { renderPlan(); renderList(); renderStats(); renderBar(); if (modalFam != null) drawFam(); }); }
 $("#q").oninput = $("#filter").onchange = renderList;
@@ -333,53 +346,60 @@ function clickSeat(id) {
     return;
   }
   if (s.family != null && !confirm(`Esta silla es de la familia ${s.family}. ¿Reemplazar por la familia ${sel}?`)) return;
+  if (info[id].reserved && s.family == null && !confirm("Esta silla ♿ está reservada para accesibilidad. ¿Sentar aquí de todos modos?")) return;
   if (seatedOf(sel) >= fams[sel].size && !confirm(`La familia ${sel} ya tiene todos sus lugares. ¿Sentar a una persona más?`)) return;
   writeSeats([{id, family: sel}]);
 }
-// Elige sillas libres juntas: prefiere la mesa donde ya están, o la más justa que alcance
+/* Elige sillas libres: la mesa donde ya están o, si no, la más cercana al escenario */
 function pick(n, extras) {
-  let need = fams[n].size - seatedOf(n); const out = [];
-  const byTable = {};
+  let need = fams[n].size - seatedOf(n); const out = [], byTable = {};
   defs.forEach(d => {
-    const s = seats[d.id]; if (!s || s.family != null || (s.kind === "extra") !== extras) return;
-    (byTable[d.table] = byTable[d.table] || []).push(d.id);
+    const s = seats[d.id]; if (!s || s.family != null || d.reserved || (s.kind === "extra") !== extras) return;
+    (byTable[d.table] = byTable[d.table] || []).push(d);
   });
-  const mine = new Set(Object.values(seats).filter(s => s.family === n).map(s => s.id));
+  const mine = new Set(Object.values(seats).filter(s => s.family === n && info[s.id]).map(s => info[s.id].table));
+  const front = v => Math.min(...v.map(d => d.y));
   while (need > 0) {
     const tabs = Object.entries(byTable).filter(([, v]) => v.length);
     if (!tabs.length) break;
-    const near = tabs.filter(([, v]) => v.some(id => [...mine].some(m => m.slice(0, m.lastIndexOf("-", m.length - 3)) === id.slice(0, id.lastIndexOf("-", id.length - 3)))));
-    const pool = near.length ? near : tabs;
-    const fit = pool.filter(([, v]) => v.length >= need).sort((a, b) => a[1].length - b[1].length);
-    const [k, v] = fit.length ? fit[0] : pool.sort((a, b) => b[1].length - a[1].length)[0];
-    const take = v.splice(0, need); take.forEach(id => { out.push({id, family: n}); mine.add(id); }); need -= take.length;
+    const near = tabs.filter(([k]) => mine.has(k)), pool = near.length ? near : tabs;
+    const fit = pool.filter(([, v]) => v.length >= need).sort((a, b) => front(a[1]) - front(b[1]) || a[1].length - b[1].length);
+    const [, v] = fit.length ? fit[0] : pool.sort((a, b) => front(a[1]) - front(b[1]) || b[1].length - a[1].length)[0];
+    v.sort((p, q) => (p.side || "").localeCompare(q.side || "") || (q.idx || 0) - (p.idx || 0));
+    const take = v.splice(0, need); take.forEach(d => { out.push({id: d.id, family: n}); mine.add(d.table); }); need -= take.length;
   }
   return {rows: out, left: need};
 }
-/* Prefiere que toda la familia quede en UNA fila del mismo lado (todos mirando hacia el mismo lado),
-   lo más juntos posible y en la misma mesa. Solo si no hay espacio, mezcla lados. */
-function pickSide(n) {
-  const need = fams[n].size - seatedOf(n); if (need <= 0) return [];
-  const free = id => { const s = seats[id]; return s && s.family == null && s.kind !== "extra"; };
-  let best = null;
+/* Filas (un lado de una columna), ordenadas desde el escenario hacia atrás */
+function rowsOf() {
+  const out = [];
   LAYOUT.forEach(g => ["L", "R"].forEach(side => {
     const line = [];
-    for (let t = 0; t < g.tables; t++) for (let i = 0; i < g.side; i++) line.push({id: `${g.id}-${t}-${side}${i}`, t});
+    for (let t = g.tables - 1; t >= 0; t--) for (let i = g.side - 1; i >= 0; i--) line.push({id: `${g.id}-${t}-${side}${i}`, t, w: g.side});
+    out.push(line);
+  }));
+  return out;
+}
+/* Prefiere toda la familia en UNA fila del mismo lado, lo más cerca del escenario y juntos */
+function pickSide(n) {
+  const need = fams[n].size - seatedOf(n); if (need <= 0) return [];
+  let best = null;
+  rowsOf().forEach(line => {
     for (let a = 0; a < line.length; a++) {
-      if (!free(line[a].id)) continue;
+      if (!isFree(line[a].id)) continue;
       let c = 0;
       for (let b = a; b < line.length; b++) {
-        if (free(line[b].id)) c++;
+        if (isFree(line[b].id)) c++;
         if (c === need) {
           const ids = [], tabs = new Set();
-          for (let k = a; k <= b; k++) if (free(line[k].id)) { ids.push(line[k].id); tabs.add(line[k].t); }
-          const cost = (b - a + 1) + 3 * (tabs.size - 1);
+          for (let k = a; k <= b; k++) if (isFree(line[k].id)) { ids.push(line[k].id); tabs.add(line[k].t); }
+          const cost = 4 * info[line[b].id].y + (b - a + 1) + 3 * (tabs.size - 1);
           if (!best || cost < best.cost) best = {cost, ids};
           break;
         }
       }
     }
-  }));
+  });
   return best && best.ids.map(id => ({id, family: n}));
 }
 function plan(n, extras) {
@@ -399,15 +419,6 @@ async function autoSeat(n, extras) {
   if (seatedOf(n) >= fams[n].size) return {left: 0};
   const r = plan(n, extras); render(); if (r.rows.length) await save(r.rows); return r;
 }
-function where(n) {
-  const t = new Set();
-  Object.values(seats).forEach(s => {
-    if (s.family !== n) return;
-    const p = s.id.split("-");
-    t.add(p.length === 3 ? `${p[0]}-${+p[1] + 1} ${p[2][0] === "L" ? "izq" : "der"}` : p[0] + " cabecera");
-  });
-  return [...t].sort().join(", ");
-}
 $("#auto").onclick = async () => {
   const r = await autoSeat(sel, false);
   if (r.left) alert(`Faltaron ${r.left} lugares. Prueba "Sentar en extras" o muévelos a mano.`);
@@ -420,6 +431,7 @@ function releaseFam(n) {
 }
 $("#release").onclick = () => releaseFam(sel);
 $("#doneBtn").onclick = () => { sel = null; moving = false; render(); };
+
 /* ---- Mover una familia completa ---- */
 function lineOf(id) {
   const p = id.split("-"), g = LAYOUT.find(x => x.id === p[0]);
@@ -430,7 +442,7 @@ function lineOf(id) {
 }
 async function moveFamily(n, targetId) {
   const line = lineOf(targetId);
-  if (!line) return alert("Elige una silla junto a una mesa (no una cabecera).");
+  if (!line) return alert("Elige una silla junto a una mesa (no una cabecera ni un espacio entre mesas).");
   const mine = Object.values(seats).filter(s => s.family === n).map(s => s.id), cnt = mine.length;
   if (!cnt) return alert("Esa familia aún no está sentada.");
   if (line.length < cnt) return alert("No cabe en esa fila.");
@@ -473,39 +485,11 @@ document.addEventListener("pointerup", e => {
   if (s && s.dataset.id) moveFamily(d.fam, s.dataset.id);
 });
 
-/* ---- Ubicar a todas sin dejar huecos ----
-   Cada fila (un lado de una columna de mesas) se llena de corrido; para cada tramo libre se busca
-   la combinación de familias que lo llene justo, así no se desperdician sillas entre familias. */
-function getRuns() {
-  const free = id => { const s = seats[id]; return s && s.family == null && s.kind !== "extra"; };
-  const runs = [];
-  LAYOUT.forEach(g => ["L", "R"].forEach(side => {
-    let cur = [];
-    for (let t = 0; t < g.tables; t++) for (let i = 0; i < g.side; i++) {
-      const id = `${g.id}-${t}-${side}${i}`;
-      if (free(id)) cur.push({id, t}); else { if (cur.length) runs.push(cur); cur = []; }
-    }
-    if (cur.length) runs.push(cur);
-  }));
-  return runs;
-}
-function bestFill(items, cap) {
-  const dp = Array(cap + 1).fill(null); dp[0] = [];
-  items.forEach((it, idx) => { for (let c = cap; c >= it.size; c--) if (dp[c - it.size] && !dp[c]) dp[c] = [...dp[c - it.size], idx]; });
-  for (let c = cap; c > 0; c--) if (dp[c]) return dp[c];
-  return [];
-}
-function placeRun(run, chosen, rows) {
-  let pos = 0; const rem = [...chosen];
-  while (rem.length) {
-    let left = 0; while (pos + left < run.length && run[pos + left].t === run[pos].t) left++;
-    let k = -1; rem.forEach((f, i) => { if (f.size <= left && (k < 0 || f.size > rem[k].size)) k = i; });
-    if (k < 0) k = rem.reduce((bi, f, i) => f.size > rem[bi].size ? i : bi, 0);
-    const f = rem.splice(k, 1)[0];
-    for (let j = 0; j < f.size; j++) { const id = run[pos + j].id; seats[id] = {...seats[id], family: f.n}; rows.push({id}); }
-    pos += f.size;
-  }
-}
+/* ---- Ubicar a todas, empezando por lo más cercano al escenario ----
+   Siempre se toma el primer asiento libre más cercano al escenario y ahí se pone una familia:
+   al inicio de una mesa va la familia más grande que quepa; a media mesa, la que mejor complete
+   lo que queda. Las sillas de cabecera y de entre mesas se usan para familias de 1 persona si
+   están más cerca del escenario que la siguiente fila. La silla ♿ reservada nunca se asigna sola. */
 async function placeAll(reset) {
   if (!famList().length) return alert("Primero importa el CSV de familias.");
   if (!(await askPass())) return;
@@ -515,13 +499,29 @@ async function placeAll(reset) {
   if (reset) Object.values(seats).filter(s => s.family != null && !(fams[s.family] && satOf(s.family) > 0)).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
   let pool = famList().filter(n => seatedOf(n) === 0).map(n => ({n, size: fams[n].size}))
     .sort((a, b) => b.size - a.size || a.n - b.n);
-  for (const run of getRuns().sort((x, y) => y.length - x.length)) {
-    if (!pool.length) break;
-    const idx = bestFill(pool, run.length); if (!idx.length) continue;
-    placeRun(run, idx.map(i => pool[i]), rows);
-    pool = pool.filter((_, i) => !idx.includes(i));
+  const lines = rowsOf(), blocked = new Set(), ok = id => isFree(id) && !blocked.has(id);
+  const put = (ids, f) => { ids.forEach(id => { seats[id] = {...seats[id], family: f.n}; rows.push({id}); }); pool = pool.filter(x => x !== f); };
+  while (pool.length) {
+    let best = null;
+    lines.forEach((line, li) => {
+      const a = line.findIndex(x => ok(x.id)); if (a < 0) return;
+      const y = info[line[a].id].y; if (!best || y < best.y) best = {li, a, y};
+    });
+    const one = pool.filter(f => f.size === 1)[0];
+    const sg = one && defs.filter(d => !d.side && isFree(d.id)).sort((p, q) => p.y - q.y)[0];
+    if (sg && (!best || sg.y < best.y)) { put([sg.id], one); continue; }
+    if (!best) break;
+    const line = lines[best.li], a = best.a;
+    let cap = 0; while (a + cap < line.length && ok(line[a + cap].id)) cap++;
+    let left = 0; while (left < cap && line[a + left].t === line[a].t) left++;
+    const fit = pool.filter(f => f.size <= cap);
+    if (!fit.length) { for (let k = 0; k < cap; k++) blocked.add(line[a + k].id); continue; }
+    let f;
+    if (left === line[a].w) f = fit[0];
+    else { const le = fit.filter(x => x.size <= left); f = le.length ? le[0] : fit[fit.length - 1]; }
+    put(line.slice(a, a + f.size).map(x => x.id), f);
   }
-  // Las que no cupieron en una sola fila: se buscan juntas, y como último recurso en lados opuestos
+  // Las que no cupieron en una sola fila: se buscan juntas y, como último recurso, en lados opuestos
   pool.forEach(f => { const r = plan(f.n, false); rows.push(...r.rows); if (r.left) short.push(f.n); else if (r.mixed) mixed.push(f.n); });
   render(); await save(rows);
   let msg = "Listo, las familias quedaron ubicadas.";
@@ -545,14 +545,15 @@ function computeMarks() {   // qué sillas se ven como "sentadas": las primeras 
   });
   return m;
 }
+function seatLabel(id) {
+  const p = id.split("-");
+  if (p.length === 3) return `Mesa ${p[0]}-${+p[1] + 1}, lado ${p[2][0] === "L" ? "izquierdo" : "derecho"}`;
+  if (p[1][0] === "g") return `Entre mesas ${p[0]}-${+p[1].slice(1) + 1} y ${p[0]}-${+p[1].slice(1) + 2}`;
+  return p[1] === "top" ? `Cabecera de atrás, columna ${p[0]}` : `Cabecera del escenario, columna ${p[0]}`;
+}
 function whereList(n) {
   const c = {};
-  Object.values(seats).forEach(s => {
-    if (s.family !== n) return;
-    const p = s.id.split("-");
-    const k = p.length === 3 ? `Mesa ${p[0]}-${+p[1] + 1}, lado ${p[2][0] === "L" ? "izquierdo" : "derecho"}` : `Cabecera de la columna ${p[0]}`;
-    c[k] = (c[k] || 0) + 1;
-  });
+  Object.values(seats).forEach(s => { if (s.family === n) { const k = seatLabel(s.id); c[k] = (c[k] || 0) + 1; } });
   return Object.entries(c).sort().map(([k, v]) => `${k}: ${v} ${v === 1 ? "silla" : "sillas"}`);
 }
 function focusFam(n) { hl = n; setTimeout(() => { if (hl === n) { hl = null; render(); } }, 6000); }
