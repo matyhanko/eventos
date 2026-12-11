@@ -46,7 +46,10 @@ main{overflow:auto;padding:20px;min-height:0}
 #stage{margin-top:10px;padding:10px;text-align:center;font-weight:700;letter-spacing:.15em;background:var(--ink);color:#fff;border-radius:6px}
 .grp{display:flex;flex-direction:column;align-items:center;gap:3px}
 .tbl{display:grid;grid-template-columns:auto var(--bw) auto;gap:3px}
-.col{display:grid;gap:3px}
+.col{display:grid;gap:3px;position:relative;align-content:start}
+.col.jt{padding-top:calc(var(--sh)/2 + 1.5px)}
+.col.jb{padding-bottom:calc(var(--sh)/2 + 1.5px)}
+.col .seat.join{position:absolute;left:0;bottom:calc(var(--sh)/-2 - 1.5px);z-index:2}
 .body{background:var(--table);border-top:1px solid #6b7280;border-radius:2px}
 .seat{position:relative;width:var(--sw);height:var(--sh);border:1px solid var(--line);border-radius:4px;display:grid;place-items:center;font-weight:700;font-size:clamp(10px,calc(var(--sw)*.42),14px);cursor:pointer;background:#fff;color:#9aa3b2;padding:0}
 .seat.extra{background:#111;color:#fff;border-color:#111}
@@ -273,16 +276,13 @@ function renderPlan() {
     for (let t = 0; t < g.tables; t++) {
       const row = document.createElement("div"); row.className = "tbl";
       const L = document.createElement("div"), R = document.createElement("div"), M = document.createElement("div");
-      L.className = R.className = "col"; M.className = "body";
+      const jc = (g.gap && t > 0 ? " jt" : "") + (g.gap && t < g.tables - 1 ? " jb" : "");
+      L.className = R.className = "col" + jc; M.className = "body";
       for (let i = 0; i < g.side; i++) { L.append(seatEl(`${g.id}-${t}-L${i}`)); R.append(seatEl(`${g.id}-${t}-R${i}`)); }
-      row.append(L, M, R); col.append(row);
-      if (g.gap && t < g.tables - 1) {   // silla compartida en la unión de dos mesas (mitad en cada una), a cada lado
-        const gr = document.createElement("div"); gr.className = "tbl";
-        const gl = document.createElement("div"), gm = document.createElement("div"), gx = document.createElement("div");
-        gl.className = gx.className = "col"; gm.className = "body";
-        gl.append(seatEl(`${g.id}-gL${t}`)); gx.append(seatEl(`${g.id}-gR${t}`));
-        gr.append(gl, gm, gx); col.append(gr);
+      if (g.gap && t < g.tables - 1) {   // silla compartida: montada sobre la unión con la mesa siguiente, mitad en cada una
+        [["L", L], ["R", R]].forEach(([sd, c]) => { const e = seatEl(`${g.id}-g${sd}${t}`); e.classList.add("join"); c.append(e); });
       }
+      row.append(L, M, R); col.append(row);
     }
     if (g.bot) col.append(seatEl(g.id + "-bot"));
     plan.append(col);
