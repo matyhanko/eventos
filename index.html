@@ -54,6 +54,10 @@ main{overflow:auto;padding:20px}
 .seat.dim{opacity:.35}
 .seat.extra.full{border:2px solid #111}
 .edit .seat{border-style:dashed}
+#plan{user-select:none}
+.ghost{position:fixed;z-index:50;pointer-events:none;padding:6px 10px;background:var(--ink);color:#fff;border-radius:6px;font-weight:700}
+.seat.drop{outline:3px solid var(--accent);outline-offset:1px}
+.seat.full{cursor:grab}
 .lbl{font-size:11px;color:var(--mute)}
 @media(max-width:820px){#app{grid-template-columns:1fr;grid-template-rows:42vh 1fr;height:100vh}aside{border-right:0;border-bottom:1px solid var(--line)}}
 </style>
@@ -89,6 +93,7 @@ main{overflow:auto;padding:20px}
   <main>
     <div class="bar">
       <span id="hint"></span>
+      <button id="moveBtn">Mover familia</button>
       <button id="auto">Sentar familia</button>
       <button id="autoExtra">Sentar en extras</button>
       <button id="release">Liberar sillas</button>
@@ -126,7 +131,7 @@ const LAYOUT = [
 /* ============ Código ============ */
 const sb = supabase.createClient(CFG.URL, CFG.KEY);
 const $ = s => document.querySelector(s);
-let seats = {}, fams = {}, sel = null, editMode = false;
+let seats = {}, fams = {}, sel = null, editMode = false, moving = false, justDragged = false, drag = null;
 
 // Lista de todas las sillas definidas en LAYOUT
 const defs = [];
@@ -184,7 +189,7 @@ function seatEl(id) {
   const s = seats[id] || {kind: "normal", family: null};
   const b = document.createElement("button");
   b.className = "seat" + (s.kind === "extra" ? " extra" : "");
-  b.title = id;
+  b.title = id; b.dataset.id = id;
   if (s.family != null) {
     b.classList.add("full");
     b.style.background = color(s.family);
@@ -193,6 +198,7 @@ function seatEl(id) {
     else if (sel != null) b.classList.add("dim");
   } else b.textContent = s.kind === "extra" ? "E" : "";
   b.onclick = () => clickSeat(id);
+  b.onpointerdown = e => startDrag(e, id);
   return b;
 }
 function renderPlan() {
@@ -237,7 +243,7 @@ function renderList() {
       if (a === "m") setFam(n, {size: Math.max(1, fm.size - 1)});
       else if (a === "p") setFam(n, {size: fm.size + 1});
       else if (a === "c") setFam(n, {arrived: e.target.checked});
-      else { sel = sel === n ? null : n; render(); }
+      else { sel = sel === n ? null : n; moving = false; render(); }
     };
     box.append(d);
   });
@@ -253,10 +259,12 @@ function renderStats() {
 }
 function renderBar() {
   const has = sel != null;
-  ["auto", "autoExtra", "release"].forEach(i => $("#" + i).disabled = !has);
+  ["auto", "autoExtra", "release", "moveBtn"].forEach(i => $("#" + i).disabled = !has);
   $("#editBtn").classList.toggle("on", editMode);
+  $("#moveBtn").classList.toggle("on", moving);
   $("#hint").textContent = editMode ? "Modo editar: toca una silla para marcarla o desmarcarla como extra (E)."
-    : has ? `Familia ${sel} seleccionada. Toca una silla para sentarla; toca una silla suya para liberarla.`
+    : moving ? "Toca la silla donde debe EMPEZAR la familia (se acomoda hacia abajo en esa fila)."
+    : has ? `Familia ${sel} seleccionada. Toca una silla para sentarla, o arrastra la familia con el mouse. Toca una silla suya para liberarla.`
     : "Elige una familia de la lista o toca una silla ocupada.";
 }
 let raf; function render() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { renderPlan(); renderList(); renderStats(); renderBar(); }); }
@@ -273,7 +281,8 @@ async function setFam(n, patch) {
   await sb.from("families").update(patch).eq("num", n);
 }
 function clickSeat(id) {
-  const s = seats[id]; if (!s) return;
+  const s = seats[id]; if (!s || justDragged) return;
+  if (moving) { moving = false; moveFamily(sel, id); return; }
   if (editMode) return writeSeats([{id, kind: s.kind === "extra" ? "normal" : "extra"}]);
   if (sel == null) { if (s.family != null) { sel = s.family; render(); } return; }
   if (s.family === sel) return writeSeats([{id, family: null}]);
@@ -360,18 +369,107 @@ $("#auto").onclick = async () => {
 };
 $("#autoExtra").onclick = async () => { const r = await autoSeat(sel, true); if (r.left) alert(`No hay suficientes sillas extra (faltaron ${r.left}).`); };
 $("#release").onclick = () => writeSeats(Object.values(seats).filter(s => s.family === sel).map(s => ({id: s.id, family: null})));
+/* ---- Mover una familia completa ---- */
+function lineOf(id) {
+  const p = id.split("-"), g = LAYOUT.find(x => x.id === p[0]);
+  if (p.length !== 3 || !g) return null;
+  const line = [];
+  for (let t = 0; t < g.tables; t++) for (let i = 0; i < g.side; i++) line.push(`${g.id}-${t}-${p[2][0]}${i}`);
+  return line;
+}
+async function moveFamily(n, targetId) {
+  const line = lineOf(targetId);
+  if (!line) return alert("Elige una silla junto a una mesa (no una cabecera).");
+  const mine = Object.values(seats).filter(s => s.family === n).map(s => s.id), cnt = mine.length;
+  if (!cnt) return alert("Esa familia aún no está sentada.");
+  if (line.length < cnt) return alert("No cabe en esa fila.");
+  const a = Math.min(line.indexOf(targetId), line.length - cnt), win = line.slice(a, a + cnt);
+  const blockers = [...new Set(win.map(id => seats[id] && seats[id].family).filter(f => f != null && f !== n))];
+  if (blockers.length && !confirm(`Ahí están las familias ${blockers.join(", ")}. Se les buscará otro lugar. ¿Continuar?`)) return;
+  const rows = [];
+  const clear = f => Object.values(seats).filter(s => s.family === f).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
+  clear(n); blockers.forEach(clear);
+  win.forEach(id => { seats[id] = {...seats[id], family: n}; rows.push({id}); });
+  const lost = [];
+  blockers.forEach(b => { const r = plan(b, false); rows.push(...r.rows); if (r.left) lost.push(b); });
+  sel = n; render(); await save(rows);
+  if (lost.length) alert(`No alcanzó lugar para toda la familia: ${lost.join(", ")}.`);
+}
+$("#moveBtn").onclick = () => { moving = !moving; render(); };
+function startDrag(e, id) {
+  const f = seats[id] && seats[id].family;
+  if (e.pointerType !== "mouse" || e.button !== 0 || f == null || editMode) return;
+  drag = {fam: f, x: e.clientX, y: e.clientY, on: false, ghost: null};
+}
+document.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (!drag.on) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+    drag.on = true; drag.ghost = document.createElement("div"); drag.ghost.className = "ghost";
+    drag.ghost.textContent = "Familia " + drag.fam; document.body.append(drag.ghost);
+  }
+  drag.ghost.style.left = e.clientX + 14 + "px"; drag.ghost.style.top = e.clientY + 14 + "px";
+  document.querySelectorAll(".seat.drop").forEach(x => x.classList.remove("drop"));
+  const t = document.elementFromPoint(e.clientX, e.clientY), s = t && t.closest(".seat"); if (s) s.classList.add("drop");
+});
+document.addEventListener("pointerup", e => {
+  if (!drag) return; const d = drag; drag = null;
+  if (!d.on) return;
+  d.ghost.remove(); document.querySelectorAll(".seat.drop").forEach(x => x.classList.remove("drop"));
+  justDragged = true; setTimeout(() => justDragged = false, 60);
+  const t = document.elementFromPoint(e.clientX, e.clientY), s = t && t.closest(".seat");
+  if (s && s.dataset.id) moveFamily(d.fam, s.dataset.id);
+});
+
+/* ---- Ubicar a todas sin dejar huecos ----
+   Cada fila (un lado de una columna de mesas) se llena de corrido; para cada tramo libre se busca
+   la combinación de familias que lo llene justo, así no se desperdician sillas entre familias. */
+function getRuns() {
+  const free = id => { const s = seats[id]; return s && s.family == null && s.kind !== "extra"; };
+  const runs = [];
+  LAYOUT.forEach(g => ["L", "R"].forEach(side => {
+    let cur = [];
+    for (let t = 0; t < g.tables; t++) for (let i = 0; i < g.side; i++) {
+      const id = `${g.id}-${t}-${side}${i}`;
+      if (free(id)) cur.push({id, t}); else { if (cur.length) runs.push(cur); cur = []; }
+    }
+    if (cur.length) runs.push(cur);
+  }));
+  return runs;
+}
+function bestFill(items, cap) {
+  const dp = Array(cap + 1).fill(null); dp[0] = [];
+  items.forEach((it, idx) => { for (let c = cap; c >= it.size; c--) if (dp[c - it.size] && !dp[c]) dp[c] = [...dp[c - it.size], idx]; });
+  for (let c = cap; c > 0; c--) if (dp[c]) return dp[c];
+  return [];
+}
+function placeRun(run, chosen, rows) {
+  let pos = 0; const rem = [...chosen];
+  while (rem.length) {
+    let left = 0; while (pos + left < run.length && run[pos + left].t === run[pos].t) left++;
+    let k = -1; rem.forEach((f, i) => { if (f.size <= left && (k < 0 || f.size > rem[k].size)) k = i; });
+    if (k < 0) k = rem.reduce((bi, f, i) => f.size > rem[bi].size ? i : bi, 0);
+    const f = rem.splice(k, 1)[0];
+    for (let j = 0; j < f.size; j++) { const id = run[pos + j].id; seats[id] = {...seats[id], family: f.n}; rows.push({id}); }
+    pos += f.size;
+  }
+}
 async function placeAll(reset) {
   if (!famList().length) return alert("Primero importa el CSV de familias.");
   if (!confirm(reset ? "Esto borra TODOS los lugares asignados y vuelve a ubicar a todas las familias. ¿Continuar?"
                      : "¿Ubicar a todas las familias que aún no tienen sillas?")) return;
   const rows = [], mixed = [], short = [];
   if (reset) Object.values(seats).filter(s => s.family != null).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
-  // Las familias más grandes primero, para que consigan filas completas
-  for (const n of famList().sort((a, b) => fams[b].size - fams[a].size || a - b)) {
-    if (seatedOf(n) > 0) continue;
-    const r = plan(n, false); rows.push(...r.rows);
-    if (r.left) short.push(n); else if (r.mixed) mixed.push(n);
+  let pool = famList().filter(n => seatedOf(n) === 0).map(n => ({n, size: fams[n].size}))
+    .sort((a, b) => b.size - a.size || a.n - b.n);
+  for (const run of getRuns().sort((x, y) => y.length - x.length)) {
+    if (!pool.length) break;
+    const idx = bestFill(pool, run.length); if (!idx.length) continue;
+    placeRun(run, idx.map(i => pool[i]), rows);
+    pool = pool.filter((_, i) => !idx.includes(i));
   }
+  // Las que no cupieron en una sola fila: se buscan juntas, y como último recurso en lados opuestos
+  pool.forEach(f => { const r = plan(f.n, false); rows.push(...r.rows); if (r.left) short.push(f.n); else if (r.mixed) mixed.push(f.n); });
   render(); await save(rows);
   let msg = "Listo, las familias quedaron ubicadas.";
   if (mixed.length) msg += `\n\nPor falta de espacio, estas familias quedaron en lados opuestos: ${mixed.join(", ")}.`;
