@@ -440,7 +440,8 @@ $("#auto").onclick = async () => {
   else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
 };
 $("#autoExtra").onclick = async () => { const r = await autoSeat(sel, true); if (r.left) alert(`No hay suficientes sillas extra (faltaron ${r.left}).`); };
-function releaseFam(n) {
+async function releaseFam(n) {
+  if (!(await askPass())) return;
   writeSeats(Object.values(seats).filter(x => x.family === n).map(x => ({id: x.id, family: null})));
   setFam(n, {seated: 0});
 }
@@ -464,6 +465,7 @@ async function moveFamily(n, targetId) {
   const mine = Object.values(seats).filter(s => s.family === n).map(s => s.id), cnt = mine.length;
   if (!cnt) return alert("Esa familia aún no está sentada.");
   if (line.length < cnt) return alert("No cabe en esa fila.");
+  if (!(await askPass())) return;
   if (satOf(n) > 0 && !confirm(`La familia ${n} ya tiene personas sentadas. ¿Moverla de lugar?`)) return;
   const a = Math.min(line.indexOf(targetId), line.length - cnt), win = line.slice(a, a + cnt);
   const blockers = [...new Set(win.map(id => seats[id] && seats[id].family).filter(f => f != null && f !== n))];
@@ -585,7 +587,7 @@ $("#tabList").onclick = () => setView("list"); $("#tabPlan").onclick = () => set
 function askPass() {
   return new Promise(res => {
     const ov = document.createElement("div"); ov.className = "ov"; ov.style.zIndex = 300;
-    ov.innerHTML = `<div class="box"><b>Contraseña requerida</b><span>Esta acción cambia a muchas familias a la vez.</span>
+    ov.innerHTML = `<div class="box"><b>Contraseña requerida</b><span>Escribe la contraseña para continuar.</span>
       <input type="password" placeholder="Contraseña" autocomplete="off"><span class="err" style="color:#b42318;min-height:1.2em"></span>
       <div class="acts"><button data-r="0">Cancelar</button><button class="pri" data-r="1">Continuar</button></div></div>`;
     document.body.append(ov);
@@ -645,7 +647,7 @@ $("#sheet").onclick = async e => {
 
 /* ---- Borrar familias (liberan sus sillas) ---- */
 async function delFams(list) {
-  if (list.length > 1 && !(await askPass())) return;
+  if (!(await askPass())) return;
   const all = list.length === famList().length && list.length > 1;
   const msg = list.length === 1
     ? `¿Borrar la familia ${list[0]}? Sus sillas quedarán libres.`
