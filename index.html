@@ -63,6 +63,7 @@ main{overflow:auto;padding:20px;min-height:0}
 .edit .seat{border-style:dashed}
 .ghost{position:fixed;z-index:50;pointer-events:none;padding:6px 10px;background:var(--ink);color:#fff;border-radius:6px;font-weight:700}
 .seat.drop{outline:3px solid var(--accent);outline-offset:1px}
+.seat.sug{outline:3px solid #f59e0b;outline-offset:1px;z-index:3;background:#fff3cd;color:#1d2433;border:2px dashed #f59e0b}
 .seat.seated::after{content:"✓";position:absolute;top:-5px;right:-5px;width:14px;height:14px;border-radius:50%;background:var(--ok);color:#fff;font-size:10px;line-height:14px}
 #app.show{display:grid}
 #tabs{display:none}
@@ -146,6 +147,9 @@ button.danger{color:#b42318;border-color:#f1b5ae}
       <span id="hint"></span>
       <div class="btns">
       <button id="doneBtn" class="pri" hidden>Listo</button>
+      <button id="sugApply" class="pri" hidden>Aplicar sugerencia</button>
+      <button id="sugCancel" hidden>Descartar</button>
+      <button id="suggest" hidden>Sugerir lugar</button>
       <button id="moveBtn">Mover familia</button>
       <button id="auto">Sentar familia</button>
       <button id="autoExtra">Sentar en extras</button>
@@ -194,6 +198,7 @@ const sb = supabase.createClient(CFG.URL, CFG.KEY);
 const $ = s => document.querySelector(s);
 let seats = {}, fams = {}, sel = null, editMode = false, moving = false, justDragged = false, drag = null, hl = null, modalFam = null, marks = new Set();
 const CLAVE = "lolis"; // contraseña para acciones importantes
+let sugg = null; // sugerencia de lugar pendiente: {fam, ids, moved, ex, text}
 
 /* Todas las sillas. y = distancia al escenario (0 = cabecera pegada al escenario; crece hacia atrás) */
 const defs = [], info = {};
@@ -269,6 +274,7 @@ function seatEl(id) {
     else if (focus != null) b.classList.add("dim");
   } else if (d.reserved) { b.classList.add("reserved"); b.textContent = "♿"; b.title = id + " · reservada para accesibilidad"; }
   else b.textContent = s.kind === "extra" ? "E" : "";
+  if (sugg && sugg.ids.includes(id)) { b.classList.add("sug"); if (s.family == null) b.textContent = sugg.fam; }
   b.onclick = () => clickSeat(id);
   b.onpointerdown = e => startDrag(e, id);
   return b;
@@ -324,11 +330,12 @@ function renderStats() {
 }
 function renderBar() {
   const has = sel != null;
-  ["auto", "autoExtra", "release", "moveBtn"].forEach(i => $("#" + i).hidden = !has);
-  $("#doneBtn").hidden = !(has || moving);
+  ["auto", "autoExtra", "release", "moveBtn", "suggest"].forEach(i => $("#" + i).hidden = !has);
+  $("#sugApply").hidden = $("#sugCancel").hidden = !sugg;
+  $("#doneBtn").hidden = !(has || moving) || !!sugg;
   $("#editBtn").classList.toggle("on", editMode);
   $("#moveBtn").classList.toggle("on", moving);
-  $("#hint").textContent = editMode ? "Modo editar: toca una silla para marcarla o desmarcarla como extra (E)."
+  $("#hint").textContent = sugg ? sugg.text : editMode ? "Modo editar: toca una silla para marcarla o desmarcarla como extra (E)."
     : moving ? "Toca la silla donde debe EMPEZAR la familia (se acomoda hacia abajo en esa fila)."
     : has ? `Familia ${sel} seleccionada. Toca una silla para sentarla, o arrastra la familia con el mouse. Toca una silla suya para liberarla.`
     : "Toca una familia para ver sus datos. Silla punteada = ubicada. Silla sólida con ✓ = sentada. El escenario está abajo.";
@@ -446,7 +453,67 @@ async function releaseFam(n) {
   setFam(n, {seated: 0});
 }
 $("#release").onclick = () => releaseFam(sel);
-$("#doneBtn").onclick = () => { sel = null; moving = false; render(); };
+$("#doneBtn").onclick = () => { sel = null; moving = false; sugg = null; render(); };
+
+/* ---- Sugerir dónde acomodar a una familia junta ----
+   Busca una tira de sillas seguidas del mismo lado (con la silla compartida y las cabeceras al final de la fila)
+   donde quepan todas las personas, usando sillas vacías, sillas extra (E) o las que ya son de la familia.
+   Prefiere cambiar a la menor cantidad de personas y, después, lo más cerca del escenario. */
+function suggest(n) {
+  const size = fams[n].size, mine = new Set(Object.values(seats).filter(s => s.family === n).map(s => s.id));
+  const usable = id => { const s = seats[id], d = info[id]; return !!(s && d && !d.reserved && (s.family == null || s.family === n)); };
+  const score = w => { const moved = w.filter(id => !mine.has(id)).length, ex = w.filter(id => !mine.has(id) && seats[id].kind === "extra").length;
+    return {moved, ex, cost: moved * 100 + ex * 2 + Math.max(...w.map(id => info[id].y))}; };
+  let best = null;
+  LAYOUT.forEach(g => ["L", "R"].forEach(sd => {
+    const line = [];
+    if (g.bot) line.push(g.id + "-bot");
+    for (let t = g.tables - 1; t >= 0; t--) {
+      for (let i = g.side - 1; i >= 0; i--) line.push(`${g.id}-${t}-${sd}${i}`);
+      if (g.gap && t > 0) line.push(`${g.id}-g${sd}${t - 1}`);
+    }
+    if (g.top) line.push(g.id + "-top");
+    for (let a = 0; a + size <= line.length; a++) {
+      const w = line.slice(a, a + size); if (!w.every(usable)) continue;
+      const r = score(w); if (!best || r.cost < best.cost) best = {ids: w, ...r};
+    }
+  }));
+  if (!best) LAYOUT.forEach(g => { for (let t = 0; t < g.tables; t++) {   // sin fila libre: la misma mesa, ambos lados
+    const ids = [];
+    for (let i = 0; i < g.side; i++) ids.push(`${g.id}-${t}-L${i}`, `${g.id}-${t}-R${i}`);
+    if (g.gap) { if (t > 0) ids.push(`${g.id}-gL${t - 1}`, `${g.id}-gR${t - 1}`); if (t < g.tables - 1) ids.push(`${g.id}-gL${t}`, `${g.id}-gR${t}`); }
+    if (t === 0 && g.top) ids.push(g.id + "-top"); if (t === g.tables - 1 && g.bot) ids.push(g.id + "-bot");
+    const u = ids.filter(usable); if (u.length < size) continue;
+    u.sort((p, q) => (mine.has(q) - mine.has(p)) || info[p].y - info[q].y);
+    const w = u.slice(0, size), r = score(w); if (!best || r.cost < best.cost) best = {ids: w, ...r, mixed: true};
+  } });
+  return best;
+}
+function describe(ids) {
+  const c = {}; ids.forEach(id => { const k = seatLabel(id); c[k] = (c[k] || 0) + 1; });
+  return Object.entries(c).map(([k, v]) => `${k} (${v})`).join("; ");
+}
+function showSuggest(n) {
+  const r = suggest(n);
+  if (!r) return alert(`No encontré sillas para que las ${fams[n].size} personas de la familia ${n} queden juntas. Libera sillas o usa "Sentar en extras".`);
+  if (r.moved === 0) return alert(`La familia ${n} ya está junta en esas sillas.`);
+  const text = `Sugerencia para la familia ${n} (${fams[n].size} personas): ${describe(r.ids)}. Se cambian ${r.moved} ${r.moved === 1 ? "silla" : "sillas"}`
+    + (r.ex ? `, usando ${r.ex} extra${r.ex === 1 ? "" : "s"} (E)` : "") + (r.mixed ? ". No hay una fila libre: quedan en lados opuestos de la misma mesa" : "") + ".";
+  sel = null; moving = false; sugg = {fam: n, ...r, text}; setView("plan"); render();
+  setTimeout(() => { const el = document.querySelector(".seat.sug"); if (el) el.scrollIntoView({block: "center", inline: "center", behavior: "smooth"}); }, 200);
+}
+async function applySugg() {
+  const g = sugg; if (!g) return;
+  if (!g.ids.every(id => seats[id] && (seats[id].family == null || seats[id].family === g.fam))) { sugg = null; render(); return alert("Alguien ocupó una de esas sillas. Pide la sugerencia otra vez."); }
+  if (!(await askPass())) return;
+  const rows = [];
+  Object.values(seats).filter(x => x.family === g.fam).forEach(x => { seats[x.id] = {...x, family: null}; rows.push({id: x.id}); });
+  g.ids.forEach(id => { seats[id] = {...seats[id], family: g.fam}; rows.push({id}); });
+  sugg = null; focusFam(g.fam); render(); await save(rows);
+}
+$("#suggest").onclick = () => showSuggest(sel);
+$("#sugApply").onclick = applySugg;
+$("#sugCancel").onclick = () => { sugg = null; render(); };
 
 /* ---- Mover una familia completa ---- */
 function lineOf(id) {
@@ -618,6 +685,7 @@ function drawFam() {
       ${st > 0 && sat < st ? '<button class="pri" data-a="tall">Sentar a todos</button>' : ""}
       ${st < fm.size ? '<button class="pri" data-a="auto">Ubicar en sillas</button><button data-a="extra">Usar sillas extra</button>' : ""}
       ${st > 0 ? '<button data-a="see">Ver en el plano</button><button data-a="move">Mover de lugar</button>' : ""}
+      <button data-a="suggest">Sugerir lugar</button>
       <button data-a="manual">Elegir sillas a mano</button>
       ${st > 0 ? '<button data-a="free">Liberar sillas</button>' : ""}
       <button class="danger" data-a="del">Borrar familia</button>
@@ -638,6 +706,7 @@ $("#sheet").onclick = async e => {
     if (r.left) alert(`Faltaron ${r.left} lugares.${k === "auto" ? ' Prueba "Usar sillas extra" o muévelos a mano.' : ""}`);
     else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
   }
+  else if (k === "suggest") { closeModal(); showSuggest(n); }
   else if (k === "see") { closeModal(); setView("plan"); focusFam(n); render(); setTimeout(() => { const el = document.querySelector(".seat.mine"); if (el) el.scrollIntoView({block: "center", inline: "center", behavior: "smooth"}); }, 200); }
   else if (k === "manual") { sel = n; moving = false; closeModal(); setView("plan"); render(); }
   else if (k === "move") { sel = n; moving = true; closeModal(); setView("plan"); render(); }
