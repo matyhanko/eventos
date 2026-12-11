@@ -101,9 +101,9 @@ main{overflow:auto;padding:20px}
 <script>
 /* ============ 1) CONFIGURACIÓN (edita aquí) ============ */
 const CFG = {
-  URL:   "https://pihjhwmsifiazhegbwzz.supabase.co",   // Supabase > Project Settings > API > Project URL
-  KEY:   "sb_publishable_tE-JQSMYS8jcdrFW08FiOQ_s-yumbCt",                // Supabase > Project Settings > API > anon public
-  EMAIL: "matyhanko@gmail.com"                 // el usuario que creas en Supabase > Authentication
+  URL:   "https://TU-PROYECTO.supabase.co",   // Supabase > Project Settings > API > Project URL
+  KEY:   "TU_ANON_PUBLIC_KEY",                // Supabase > Project Settings > API > anon public
+  EMAIL: "evento@ejemplo.com"                 // el usuario que creas en Supabase > Authentication
 };
 
 /* ============ 2) PLANO (edita aquí) ============
@@ -158,8 +158,12 @@ async function start() {
   const {data: ex} = await sb.from("seats").select("id");
   const have = new Set((ex || []).map(r => r.id));
   const missing = defs.filter(d => !have.has(d.id)).map(d => ({id: d.id, kind: d.extra ? "extra" : "normal"}));
-  if (missing.length) await sb.from("seats").insert(missing);
+  if (missing.length) {
+    const ins = await sb.from("seats").insert(missing);
+    if (ins.error) alert("No se pudieron crear las sillas: " + ins.error.message);
+  }
   const [s, f] = await Promise.all([sb.from("seats").select("*"), sb.from("families").select("*")]);
+  if (s.error || f.error) alert("Error al cargar: " + (s.error || f.error).message);
   (s.data || []).forEach(r => seats[r.id] = r);
   (f.data || []).forEach(r => fams[r.num] = r);
   render();
