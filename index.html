@@ -167,10 +167,10 @@ const CFG = {
 /* ============ 2) PLANO (edita aquí) ============
    Cada elemento de LAYOUT es una columna de mesas unidas, de arriba (atrás) hacia abajo (ESCENARIO).
    id: nombre corto · tables: cuántas mesas · side: sillas por lado en cada mesa
-   top / bot: silla en cada cabecera (1 = sí) · gap: 1 = una silla en el espacio entre cada dos mesas
+   top / bot: silla en cada cabecera (1 = sí) · gap: 1 = una silla compartida (mitad en cada mesa) a cada lado, en la unión de dos mesas: 3.5 sillas por mesa y lado
    reserved: true = la silla de la cabecera de abajo (♿) se deja libre y NO se asigna sola
    extra: sillas que empiezan como "E" (extras), quedan atrás.
-   Id de silla: A-0-L2 = columna A, mesa 0, lado izquierdo, silla 2 · A-g0 = entre mesa 0 y 1 · A-top / A-bot = cabeceras */
+   Id de silla: A-0-L2 = columna A, mesa 0, lado izquierdo, silla 2 · A-gL0 / A-gR0 = silla compartida izquierda / derecha entre mesa 0 y 1 · A-top / A-bot = cabeceras */
 const LAYOUT = [
   {id:"A", tables:9,  side:3, top:1, bot:1, gap:1, reserved:true,
    extra:["A-top","A-0-L0","A-0-L1","A-0-R0","A-0-R1","A-0-R2"]},
@@ -195,7 +195,7 @@ LAYOUT.forEach(g => {
   if (g.top) add(g.id + "-top", "top", 2 * g.tables);
   for (let t = 0; t < g.tables; t++) {
     for (let i = 0; i < g.side; i++) { add(`${g.id}-${t}-L${i}`, t, yT(t), {side: "L", idx: i}); add(`${g.id}-${t}-R${i}`, t, yT(t), {side: "R", idx: i}); }
-    if (g.gap && t < g.tables - 1) add(`${g.id}-g${t}`, "g" + t, yT(t) - 1);
+    if (g.gap && t < g.tables - 1) ["L", "R"].forEach(sd => add(`${g.id}-g${sd}${t}`, "g" + t, yT(t) - 1, {side: sd, idx: -1}));
   }
   if (g.bot) add(g.id + "-bot", "bot", 0, {reserved: !!g.reserved});
 });
@@ -276,7 +276,13 @@ function renderPlan() {
       L.className = R.className = "col"; M.className = "body";
       for (let i = 0; i < g.side; i++) { L.append(seatEl(`${g.id}-${t}-L${i}`)); R.append(seatEl(`${g.id}-${t}-R${i}`)); }
       row.append(L, M, R); col.append(row);
-      if (g.gap && t < g.tables - 1) col.append(seatEl(`${g.id}-g${t}`));
+      if (g.gap && t < g.tables - 1) {   // silla compartida en la unión de dos mesas (mitad en cada una), a cada lado
+        const gr = document.createElement("div"); gr.className = "tbl";
+        const gl = document.createElement("div"), gm = document.createElement("div"), gx = document.createElement("div");
+        gl.className = gx.className = "col"; gm.className = "body";
+        gl.append(seatEl(`${g.id}-gL${t}`)); gx.append(seatEl(`${g.id}-gR${t}`));
+        gr.append(gl, gm, gx); col.append(gr);
+      }
     }
     if (g.bot) col.append(seatEl(g.id + "-bot"));
     plan.append(col);
@@ -375,7 +381,10 @@ function rowsOf() {
   const out = [];
   LAYOUT.forEach(g => ["L", "R"].forEach(side => {
     const line = [];
-    for (let t = g.tables - 1; t >= 0; t--) for (let i = g.side - 1; i >= 0; i--) line.push({id: `${g.id}-${t}-${side}${i}`, t, w: g.side});
+    for (let t = g.tables - 1; t >= 0; t--) {
+      for (let i = g.side - 1; i >= 0; i--) line.push({id: `${g.id}-${t}-${side}${i}`, t, w: g.side});
+      if (g.gap && t > 0) line.push({id: `${g.id}-g${side}${t - 1}`, t: t - 0.5, w: 1});
+    }
     out.push(line);
   }));
   return out;
@@ -434,15 +443,18 @@ $("#doneBtn").onclick = () => { sel = null; moving = false; render(); };
 
 /* ---- Mover una familia completa ---- */
 function lineOf(id) {
-  const p = id.split("-"), g = LAYOUT.find(x => x.id === p[0]);
-  if (p.length !== 3 || !g) return null;
+  const p = id.split("-"), g = LAYOUT.find(x => x.id === p[0]); if (!g) return null;
+  const sd = p.length === 3 ? p[2][0] : p[1] && p[1][0] === "g" ? p[1][1] : null; if (!sd) return null;
   const line = [];
-  for (let t = 0; t < g.tables; t++) for (let i = 0; i < g.side; i++) line.push(`${g.id}-${t}-${p[2][0]}${i}`);
+  for (let t = 0; t < g.tables; t++) {
+    for (let i = 0; i < g.side; i++) line.push(`${g.id}-${t}-${sd}${i}`);
+    if (g.gap && t < g.tables - 1) line.push(`${g.id}-g${sd}${t}`);
+  }
   return line;
 }
 async function moveFamily(n, targetId) {
   const line = lineOf(targetId);
-  if (!line) return alert("Elige una silla junto a una mesa (no una cabecera ni un espacio entre mesas).");
+  if (!line) return alert("Elige una silla junto a una mesa (no una cabecera).");
   const mine = Object.values(seats).filter(s => s.family === n).map(s => s.id), cnt = mine.length;
   if (!cnt) return alert("Esa familia aún no está sentada.");
   if (line.length < cnt) return alert("No cabe en esa fila.");
@@ -488,7 +500,7 @@ document.addEventListener("pointerup", e => {
 /* ---- Ubicar a todas, empezando por lo más cercano al escenario ----
    Siempre se toma el primer asiento libre más cercano al escenario y ahí se pone una familia:
    al inicio de una mesa va la familia más grande que quepa; a media mesa, la que mejor complete
-   lo que queda. Las sillas de cabecera y de entre mesas se usan para familias de 1 persona si
+   lo que queda. Las sillas de cabecera se usan para familias de 1 persona si
    están más cerca del escenario que la siguiente fila. La silla ♿ reservada nunca se asigna sola. */
 async function placeAll(reset) {
   if (!famList().length) return alert("Primero importa el CSV de familias.");
@@ -548,7 +560,7 @@ function computeMarks() {   // qué sillas se ven como "sentadas": las primeras 
 function seatLabel(id) {
   const p = id.split("-");
   if (p.length === 3) return `Mesa ${p[0]}-${+p[1] + 1}, lado ${p[2][0] === "L" ? "izquierdo" : "derecho"}`;
-  if (p[1][0] === "g") return `Entre mesas ${p[0]}-${+p[1].slice(1) + 1} y ${p[0]}-${+p[1].slice(1) + 2}`;
+  if (p[1][0] === "g") return `Entre mesas ${p[0]}-${+p[1].slice(2) + 1} y ${p[0]}-${+p[1].slice(2) + 2}, lado ${p[1][1] === "L" ? "izquierdo" : "derecho"}`;
   return p[1] === "top" ? `Cabecera de atrás, columna ${p[0]}` : `Cabecera del escenario, columna ${p[0]}`;
 }
 function whereList(n) {
