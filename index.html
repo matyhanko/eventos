@@ -206,12 +206,12 @@ LAYOUT.forEach(g => {
   const ex = new Set(g.extra || []);
   const yT = t => 1 + 2 * (g.tables - 1 - t);
   const add = (id, table, y, o = {}) => { const d = {id, table: g.id + "-" + table, extra: ex.has(id), y, col: g.id, ...o}; defs.push(d); info[id] = d; };
-  if (g.top) add(g.id + "-top", "top", 2 * g.tables);
+  if (g.top) add(g.id + "-top", "top", 2 * g.tables, {head: true});
   for (let t = 0; t < g.tables; t++) {
     for (let i = 0; i < g.side; i++) { add(`${g.id}-${t}-L${i}`, t, yT(t), {side: "L", idx: i}); add(`${g.id}-${t}-R${i}`, t, yT(t), {side: "R", idx: i}); }
     if (g.gap && t < g.tables - 1) ["L", "R"].forEach(sd => add(`${g.id}-g${sd}${t}`, "g" + t, yT(t) - 1, {side: sd, idx: -1}));
   }
-  if (g.bot) add(g.id + "-bot", "bot", 0, {reserved: !!g.reserved});
+  if (g.bot) add(g.id + "-bot", "bot", 0, {reserved: !!g.reserved, head: true});
 });
 const defIds = new Set(defs.map(d => d.id));
 
@@ -402,7 +402,17 @@ function rowsOf() {
   }));
   return out;
 }
-/* Prefiere toda la familia en UNA fila del mismo lado, lo más cerca del escenario y juntos */
+/* Recorrido alrededor de una columna: cabecera del escenario, lado izquierdo hacia atrás, cabecera de atrás,
+   lado derecho hacia el escenario (y vuelta). Una familia "de corrido" puede pasar por una cabecera de un lado al otro. */
+function cycleOf(g) {
+  const side = sd => { const l = []; for (let t = g.tables - 1; t >= 0; t--) { for (let i = g.side - 1; i >= 0; i--) l.push(`${g.id}-${t}-${sd}${i}`); if (g.gap && t > 0) l.push(`${g.id}-g${sd}${t - 1}`); } return l; };
+  const c = []; if (g.bot) c.push(g.id + "-bot");
+  c.push(...side("L")); if (g.top) c.push(g.id + "-top");
+  c.push(...side("R").reverse());
+  return c;
+}
+/* Prefiere toda la familia en UNA fila del mismo lado, lo más cerca del escenario y juntos.
+   Si no cabe, usa la cabecera para seguir de corrido (algunos de un lado, alguien en la cabecera, otros del otro lado). */
 function pickSide(n) {
   const need = fams[n].size - seatedOf(n); if (need <= 0) return [];
   let best = null;
@@ -422,15 +432,27 @@ function pickSide(n) {
       }
     }
   });
-  return best && best.ids.map(id => ({id, family: n}));
+  LAYOUT.forEach(g => {
+    const c = cycleOf(g), len = c.length, wrap = !!(g.bot && g.top);
+    if (need > len) return;
+    for (let a = 0; a < len; a++) {
+      if (!wrap && a + need > len) break;
+      const w = []; for (let k = 0; k < need; k++) w.push(c[(a + k) % len]);
+      if (!w.every(isFree) || !w.some(id => info[id].head)) continue;
+      const cost = 4 * Math.max(...w.map(id => info[id].y)) + need + 3 * (new Set(w.map(id => info[id].table)).size - 1) + 24;
+      if (!best || cost < best.cost) best = {cost, ids: w, head: true};
+    }
+  });
+  if (!best) return null;
+  const out = best.ids.map(id => ({id, family: n})); if (best.head) out.viaHead = true; return out;
 }
 function plan(n, extras) {
   let rows = null, left = 0;
   if (!extras) rows = pickSide(n);
   if (!rows) { const r = pick(n, extras); rows = r.rows; left = r.left; }
   rows.forEach(r => seats[r.id] = {...seats[r.id], family: n});
-  const sides = new Set(rows.map(r => r.id.slice(-2, -1)));
-  return {rows, left, mixed: sides.has("L") && sides.has("R")};
+  const sides = new Set(rows.filter(r => info[r.id].side).map(r => info[r.id].side)), head = !!rows.viaHead;
+  return {rows, left, head, mixed: sides.has("L") && sides.has("R") && !head};
 }
 async function save(rows) {
   const m = {}; rows.forEach(r => m[r.id] = r);
@@ -445,6 +467,7 @@ $("#auto").onclick = async () => {
   const r = await autoSeat(sel, false);
   if (r.left) alert(`Faltaron ${r.left} lugares. Prueba "Sentar en extras" o muévelos a mano.`);
   else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
+  else if (r.head) alert("No había una fila libre del mismo lado: se usó la cabecera para que quedaran de corrido.");
 };
 $("#autoExtra").onclick = async () => { const r = await autoSeat(sel, true); if (r.left) alert(`No hay suficientes sillas extra (faltaron ${r.left}).`); };
 async function releaseFam(n) {
@@ -465,19 +488,17 @@ function suggest(n) {
   const score = w => { const moved = w.filter(id => !mine.has(id)).length, ex = w.filter(id => !mine.has(id) && seats[id].kind === "extra").length;
     return {moved, ex, cost: moved * 100 + ex * 2 + Math.max(...w.map(id => info[id].y))}; };
   let best = null;
-  LAYOUT.forEach(g => ["L", "R"].forEach(sd => {
-    const line = [];
-    if (g.bot) line.push(g.id + "-bot");
-    for (let t = g.tables - 1; t >= 0; t--) {
-      for (let i = g.side - 1; i >= 0; i--) line.push(`${g.id}-${t}-${sd}${i}`);
-      if (g.gap && t > 0) line.push(`${g.id}-g${sd}${t - 1}`);
+  LAYOUT.forEach(g => {
+    const c = cycleOf(g), len = c.length, wrap = !!(g.bot && g.top);
+    if (size > len) return;
+    for (let a = 0; a < len; a++) {
+      if (!wrap && a + size > len) break;
+      const w = []; for (let k = 0; k < size; k++) w.push(c[(a + k) % len]);
+      if (!w.every(usable)) continue;
+      const r = score(w); if (w.some(id => info[id].head)) r.cost += 30;   // lo ideal es un solo lado; la cabecera solo si hace falta
+      if (!best || r.cost < best.cost) best = {ids: w, ...r};
     }
-    if (g.top) line.push(g.id + "-top");
-    for (let a = 0; a + size <= line.length; a++) {
-      const w = line.slice(a, a + size); if (!w.every(usable)) continue;
-      const r = score(w); if (!best || r.cost < best.cost) best = {ids: w, ...r};
-    }
-  }));
+  });
   if (!best) LAYOUT.forEach(g => { for (let t = 0; t < g.tables; t++) {   // sin fila libre: la misma mesa, ambos lados
     const ids = [];
     for (let i = 0; i < g.side; i++) ids.push(`${g.id}-${t}-L${i}`, `${g.id}-${t}-R${i}`);
@@ -498,7 +519,7 @@ function showSuggest(n) {
   if (!r) return alert(`No encontré sillas para que las ${fams[n].size} personas de la familia ${n} queden juntas. Libera sillas o usa "Sentar en extras".`);
   if (r.moved === 0) return alert(`La familia ${n} ya está junta en esas sillas.`);
   const text = `Sugerencia para la familia ${n} (${fams[n].size} personas): ${describe(r.ids)}. Se cambian ${r.moved} ${r.moved === 1 ? "silla" : "sillas"}`
-    + (r.ex ? `, usando ${r.ex} extra${r.ex === 1 ? "" : "s"} (E)` : "") + (r.mixed ? ". No hay una fila libre: quedan en lados opuestos de la misma mesa" : "") + ".";
+    + (r.ex ? `, usando ${r.ex} extra${r.ex === 1 ? "" : "s"} (E)` : "") + (r.ids.some(id => info[id].head) ? ", de corrido pasando por la cabecera" : "") + (r.mixed ? ". No hay una fila libre: quedan en lados opuestos de la misma mesa" : "") + ".";
   sel = null; moving = false; sugg = {fam: n, ...r, text}; setView("plan"); render();
   setTimeout(() => { const el = document.querySelector(".seat.sug"); if (el) el.scrollIntoView({block: "center", inline: "center", behavior: "smooth"}); }, 200);
 }
@@ -582,7 +603,7 @@ async function placeAll(reset) {
   if (!(await askPass())) return;
   if (!confirm(reset ? "Esto borra los lugares asignados y vuelve a ubicar a todas las familias que aún no están sentadas. Las ya sentadas no se mueven. ¿Continuar?"
                      : "¿Ubicar a todas las familias que aún no tienen sillas?")) return;
-  const rows = [], mixed = [], short = [];
+  const rows = [], mixed = [], short = [], head = [];
   if (reset) Object.values(seats).filter(s => s.family != null && !(fams[s.family] && satOf(s.family) > 0)).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
   let pool = famList().filter(n => seatedOf(n) === 0).map(n => ({n, size: fams[n].size}))
     .sort((a, b) => b.size - a.size || a.n - b.n);
@@ -609,10 +630,11 @@ async function placeAll(reset) {
     put(line.slice(a, a + f.size).map(x => x.id), f);
   }
   // Las que no cupieron en una sola fila: se buscan juntas y, como último recurso, en lados opuestos
-  pool.forEach(f => { const r = plan(f.n, false); rows.push(...r.rows); if (r.left) short.push(f.n); else if (r.mixed) mixed.push(f.n); });
+  pool.forEach(f => { const r = plan(f.n, false); rows.push(...r.rows); if (r.left) short.push(f.n); else if (r.mixed) mixed.push(f.n); else if (r.head) head.push(f.n); });
   render(); await save(rows);
   let msg = "Listo, las familias quedaron ubicadas.";
   if (mixed.length) msg += `\n\nPor falta de espacio, estas familias quedaron en lados opuestos: ${mixed.join(", ")}.`;
+  if (head.length) msg += `\n\nPor falta de espacio, estas familias usaron la cabecera para quedar de corrido: ${head.join(", ")}.`;
   if (short.length) msg += `\n\nNo alcanzaron las sillas normales para: ${short.join(", ")}. Usa "Sentar en extras" o revisa el plano.`;
   alert(msg);
 }
@@ -705,6 +727,7 @@ $("#sheet").onclick = async e => {
     const r = await autoSeat(n, k === "extra");
     if (r.left) alert(`Faltaron ${r.left} lugares.${k === "auto" ? ' Prueba "Usar sillas extra" o muévelos a mano.' : ""}`);
     else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
+  else if (r.head) alert("No había una fila libre del mismo lado: se usó la cabecera para que quedaran de corrido.");
   }
   else if (k === "suggest") { closeModal(); showSuggest(n); }
   else if (k === "see") { closeModal(); setView("plan"); focusFam(n); render(); setTimeout(() => { const el = document.querySelector(".seat.mine"); if (el) el.scrollIntoView({block: "center", inline: "center", behavior: "smooth"}); }, 200); }
