@@ -50,7 +50,7 @@ main{overflow:auto;padding:20px;min-height:0}
 .col.jt{padding-top:calc(var(--sh)/2 + 1.5px)}
 .col.jb{padding-bottom:calc(var(--sh)/2 + 1.5px)}
 .col .seat.join{position:absolute;left:0;bottom:calc(var(--sh)/-2 - 1.5px);z-index:2}
-.body{background:var(--table);border-top:1px solid #6b7280;border-radius:2px}
+.body{background:var(--table);border-top:1px solid #6b7280;border-radius:2px;display:grid;place-items:center;font-size:12px;font-weight:700;color:#374151;overflow:hidden;white-space:nowrap}
 .seat{position:relative;width:var(--sw);height:var(--sh);border:1px solid var(--line);border-radius:4px;display:grid;place-items:center;font-weight:700;font-size:clamp(10px,calc(var(--sw)*.42),14px);cursor:pointer;background:#fff;color:#9aa3b2;padding:0}
 .seat.extra{background:#111;color:#fff;border-color:#111}
 .seat.reserved{border:2px solid var(--accent);color:var(--accent);background:#eaf0ff}
@@ -99,6 +99,7 @@ button.danger{color:#b42318;border-color:#f1b5ae}
   #modal #sheet{border-radius:16px 16px 0 0;width:100%;max-height:85dvh;padding-bottom:24px}
   main{padding:10px}
   #wrap{width:100%}
+  .body{writing-mode:vertical-rl;font-size:11px}
   #plan{width:100%;justify-content:center;padding:4px 0}
   .bar{gap:6px}
   .bar button{flex:1 1 auto;padding:9px 10px;font-size:14px}
@@ -277,7 +278,7 @@ function renderPlan() {
       const row = document.createElement("div"); row.className = "tbl";
       const L = document.createElement("div"), R = document.createElement("div"), M = document.createElement("div");
       const jc = (g.gap && t > 0 ? " jt" : "") + (g.gap && t < g.tables - 1 ? " jb" : "");
-      L.className = R.className = "col" + jc; M.className = "body";
+      L.className = R.className = "col" + jc; M.className = "body"; M.textContent = `${g.id}-${t + 1}`;
       for (let i = 0; i < g.side; i++) { L.append(seatEl(`${g.id}-${t}-L${i}`)); R.append(seatEl(`${g.id}-${t}-R${i}`)); }
       if (g.gap && t < g.tables - 1) {   // silla compartida: montada sobre la unión con la mesa siguiente, mitad en cada una
         [["L", L], ["R", R]].forEach(([sd, c]) => { const e = seatEl(`${g.id}-g${sd}${t}`); e.classList.add("join"); c.append(e); });
