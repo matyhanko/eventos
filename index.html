@@ -38,6 +38,7 @@ aside{background:var(--panel);border-right:1px solid var(--line);display:flex;fl
 .ctl{display:flex;gap:4px;align-items:center}
 .ctl button{padding:2px 8px}
 main{overflow:auto;padding:20px}
+.bar button{flex:0 0 auto}
 .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
 #hint{color:var(--mute);flex:1;min-width:200px}
 #plan{display:flex;gap:44px;align-items:flex-end;width:max-content;padding:4px}
@@ -91,7 +92,8 @@ main{overflow:auto;padding:20px}
       <button id="auto">Sentar familia</button>
       <button id="autoExtra">Sentar en extras</button>
       <button id="release">Liberar sillas</button>
-      <button id="autoAll">Sentar a todas</button>
+      <button id="autoAll" class="pri">Ubicar a todas las familias</button>
+      <button id="resetAll">Reubicar todas desde cero</button>
       <button id="editBtn">Modo editar sillas</button>
     </div>
     <div id="plan"></div>
@@ -101,9 +103,9 @@ main{overflow:auto;padding:20px}
 <script>
 /* ============ 1) CONFIGURACIÓN (edita aquí) ============ */
 const CFG = {
-  URL:   "https://TU-PROYECTO.supabase.co",   // Supabase > Project Settings > API > Project URL
-  KEY:   "TU_ANON_PUBLIC_KEY",                // Supabase > Project Settings > API > anon public
-  EMAIL: "evento@ejemplo.com"                 // el usuario que creas en Supabase > Authentication
+  URL:   "https://pihjhwmsifiazhegbwzz.supabase.co",   // Supabase > Project Settings > API > Project URL
+  KEY:   "sb_publishable_tE-JQSMYS8jcdrFW08FiOQ_s-yumbCt",                // Supabase > Project Settings > API > anon public
+  EMAIL: "matyhanko@gmail.com"                 // el usuario que creas en Supabase > Authentication
 };
 
 /* ============ 2) PLANO (edita aquí) ============
@@ -227,7 +229,7 @@ function renderList() {
     const state = st === fm.size ? `<span class="ok">${st}/${fm.size} sentados</span>`
       : `<span class="miss">${st}/${fm.size} sentados</span>`;
     d.innerHTML = `<div class="chip" style="background:${color(n)}">${n}</div>
-      <div>Familia ${n}<small>${state}</small></div>
+      <div>Familia ${n}<small>${state}${st ? " · " + where(n) : ""}</small></div>
       <div class="ctl"><button data-a="m" aria-label="Menos personas">−</button><b>${fm.size}</b><button data-a="p" aria-label="Más personas">+</button>
       <input type="checkbox" data-a="c" ${fm.arrived ? "checked" : ""} aria-label="Ya llegó" title="Ya llegó"></div>`;
     d.onclick = e => {
@@ -299,19 +301,85 @@ function pick(n, extras) {
   }
   return {rows: out, left: need};
 }
+/* Prefiere que toda la familia quede en UNA fila del mismo lado (todos mirando hacia el mismo lado),
+   lo más juntos posible y en la misma mesa. Solo si no hay espacio, mezcla lados. */
+function pickSide(n) {
+  const need = fams[n].size - seatedOf(n); if (need <= 0) return [];
+  const free = id => { const s = seats[id]; return s && s.family == null && s.kind !== "extra"; };
+  let best = null;
+  LAYOUT.forEach(g => ["L", "R"].forEach(side => {
+    const line = [];
+    for (let t = 0; t < g.tables; t++) for (let i = 0; i < g.side; i++) line.push({id: `${g.id}-${t}-${side}${i}`, t});
+    for (let a = 0; a < line.length; a++) {
+      if (!free(line[a].id)) continue;
+      let c = 0;
+      for (let b = a; b < line.length; b++) {
+        if (free(line[b].id)) c++;
+        if (c === need) {
+          const ids = [], tabs = new Set();
+          for (let k = a; k <= b; k++) if (free(line[k].id)) { ids.push(line[k].id); tabs.add(line[k].t); }
+          const cost = (b - a + 1) + 3 * (tabs.size - 1);
+          if (!best || cost < best.cost) best = {cost, ids};
+          break;
+        }
+      }
+    }
+  }));
+  return best && best.ids.map(id => ({id, family: n}));
+}
+function plan(n, extras) {
+  let rows = null, left = 0;
+  if (!extras) rows = pickSide(n);
+  if (!rows) { const r = pick(n, extras); rows = r.rows; left = r.left; }
+  rows.forEach(r => seats[r.id] = {...seats[r.id], family: n});
+  const sides = new Set(rows.map(r => r.id.slice(-2, -1)));
+  return {rows, left, mixed: sides.has("L") && sides.has("R")};
+}
+async function save(rows) {
+  const m = {}; rows.forEach(r => m[r.id] = r);
+  const {error} = await sb.from("seats").upsert(Object.values(m).map(r => ({id: r.id, kind: seats[r.id].kind, family: seats[r.id].family})));
+  if (error) alert("No se pudo guardar: " + error.message);
+}
 async function autoSeat(n, extras) {
   if (seatedOf(n) >= fams[n].size) return {left: 0};
-  const {rows, left} = pick(n, extras); if (rows.length) await writeSeats(rows); return {left};
+  const r = plan(n, extras); render(); if (r.rows.length) await save(r.rows); return r;
 }
-$("#auto").onclick = async () => { const r = await autoSeat(sel, false); if (r.left) alert(`Faltaron ${r.left} lugares. Prueba "Sentar en extras" o muévelos a mano.`); };
+function where(n) {
+  const t = new Set();
+  Object.values(seats).forEach(s => {
+    if (s.family !== n) return;
+    const p = s.id.split("-");
+    t.add(p.length === 3 ? `${p[0]}-${+p[1] + 1} ${p[2][0] === "L" ? "izq" : "der"}` : p[0] + " cabecera");
+  });
+  return [...t].sort().join(", ");
+}
+$("#auto").onclick = async () => {
+  const r = await autoSeat(sel, false);
+  if (r.left) alert(`Faltaron ${r.left} lugares. Prueba "Sentar en extras" o muévelos a mano.`);
+  else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
+};
 $("#autoExtra").onclick = async () => { const r = await autoSeat(sel, true); if (r.left) alert(`No hay suficientes sillas extra (faltaron ${r.left}).`); };
 $("#release").onclick = () => writeSeats(Object.values(seats).filter(s => s.family === sel).map(s => ({id: s.id, family: null})));
-$("#autoAll").onclick = async () => {
-  if (!confirm("¿Sentar automáticamente a todas las familias que aún no tienen sillas?")) return;
-  let miss = 0;
-  for (const n of famList().sort((a, b) => fams[b].size - fams[a].size)) if (seatedOf(n) === 0) miss += (await autoSeat(n, false)).left || 0;
-  if (miss) alert(`No alcanzaron las sillas: faltaron ${miss} lugares.`);
-};
+async function placeAll(reset) {
+  if (!famList().length) return alert("Primero importa el CSV de familias.");
+  if (!confirm(reset ? "Esto borra TODOS los lugares asignados y vuelve a ubicar a todas las familias. ¿Continuar?"
+                     : "¿Ubicar a todas las familias que aún no tienen sillas?")) return;
+  const rows = [], mixed = [], short = [];
+  if (reset) Object.values(seats).filter(s => s.family != null).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
+  // Las familias más grandes primero, para que consigan filas completas
+  for (const n of famList().sort((a, b) => fams[b].size - fams[a].size || a - b)) {
+    if (seatedOf(n) > 0) continue;
+    const r = plan(n, false); rows.push(...r.rows);
+    if (r.left) short.push(n); else if (r.mixed) mixed.push(n);
+  }
+  render(); await save(rows);
+  let msg = "Listo, las familias quedaron ubicadas.";
+  if (mixed.length) msg += `\n\nPor falta de espacio, estas familias quedaron en lados opuestos: ${mixed.join(", ")}.`;
+  if (short.length) msg += `\n\nNo alcanzaron las sillas normales para: ${short.join(", ")}. Usa "Sentar en extras" o revisa el plano.`;
+  alert(msg);
+}
+$("#autoAll").onclick = () => placeAll(false);
+$("#resetAll").onclick = () => placeAll(true);
 $("#editBtn").onclick = () => { editMode = !editMode; render(); };
 
 /* ---- CSV: familia,personas (con o sin encabezado; separador , ; o tab) ---- */
