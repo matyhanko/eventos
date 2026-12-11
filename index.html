@@ -155,6 +155,7 @@ button.danger{color:#b42318;border-color:#f1b5ae}
       <button id="autoExtra">Sentar en extras</button>
       <button id="release">Liberar sillas</button>
       <button id="autoAll" class="pri">Ubicar a todas las familias</button>
+      <button id="fillBtn">Llenar huecos</button>
       <button id="resetAll">Reubicar todas desde cero</button>
       <button id="editBtn">Modo editar sillas</button>
       </div>
@@ -274,7 +275,8 @@ function seatEl(id) {
     else if (focus != null) b.classList.add("dim");
   } else if (d.reserved) { b.classList.add("reserved"); b.textContent = "♿"; b.title = id + " · reservada para accesibilidad"; }
   else b.textContent = s.kind === "extra" ? "E" : "";
-  if (sugg && sugg.ids.includes(id)) { b.classList.add("sug"); if (s.family == null) b.textContent = sugg.fam; }
+  const sf = !sugg ? null : sugg.map ? sugg.map[id] : sugg.ids.includes(id) ? sugg.fam : null;
+  if (sf != null) { b.classList.add("sug"); if (s.family == null) b.textContent = sf; }
   b.onclick = () => clickSeat(id);
   b.onpointerdown = e => startDrag(e, id);
   return b;
@@ -474,6 +476,7 @@ async function releaseFam(n) {
   if (!(await askPass())) return;
   writeSeats(Object.values(seats).filter(x => x.family === n).map(x => ({id: x.id, family: null})));
   setFam(n, {seated: 0});
+  offerFill();
 }
 $("#release").onclick = () => releaseFam(sel);
 $("#doneBtn").onclick = () => { sel = null; moving = false; sugg = null; render(); };
@@ -525,16 +528,84 @@ function showSuggest(n) {
 }
 async function applySugg() {
   const g = sugg; if (!g) return;
+  if (g.type === "fill") return applyFill();
   if (!g.ids.every(id => seats[id] && (seats[id].family == null || seats[id].family === g.fam))) { sugg = null; render(); return alert("Alguien ocupó una de esas sillas. Pide la sugerencia otra vez."); }
   if (!(await askPass())) return;
   const rows = [];
   Object.values(seats).filter(x => x.family === g.fam).forEach(x => { seats[x.id] = {...x, family: null}; rows.push({id: x.id}); });
   g.ids.forEach(id => { seats[id] = {...seats[id], family: g.fam}; rows.push({id}); });
   sugg = null; focusFam(g.fam); render(); await save(rows);
+  offerFill();
 }
 $("#suggest").onclick = () => showSuggest(sel);
 $("#sugApply").onclick = applySugg;
 $("#sugCancel").onclick = () => { sugg = null; render(); };
+
+/* ---- Llenar huecos ----
+   Cuando quedan sillas libres cerca del escenario (porque alguien se movió, se liberó o se borró),
+   las familias que ya tienen lugar pero todavía no llegan (nadie sentado) pueden subir a ocuparlas.
+   Solo se mueve una familia si queda más cerca del escenario y toda junta en una fila del mismo lado. */
+function fillPlan() {
+  const own = {}, cur = {};
+  Object.values(seats).forEach(x => { own[x.id] = x.family; if (x.family != null && info[x.id]) (cur[x.family] = cur[x.family] || []).push(x.id); });
+  const depth = n => Math.max(...cur[n].map(id => info[id].y));
+  const free = id => { const x = seats[id], d = info[id]; return !!(x && d && own[id] == null && x.kind !== "extra" && !d.reserved); };
+  const mov = famList().filter(n => satOf(n) === 0 && cur[n] && cur[n].length === fams[n].size && !cur[n].some(id => seats[id].kind === "extra"));
+  if (!mov.length) return [];
+  const dep = {}; mov.forEach(n => dep[n] = depth(n));
+  const lines = rowsOf(), moves = {};
+  for (let guard = 0; guard < 400; guard++) {
+    let pick = null;
+    lines.forEach(line => {
+      for (let a = 0; a < line.length; a++) {
+        if (!free(line[a].id)) continue;
+        let cap = 0; while (a + cap < line.length && free(line[a + cap].id)) cap++;
+        const y = info[line[a].id].y;
+        mov.forEach(f => {
+          const sz = fams[f].size; if (sz > cap) return;
+          const gain = dep[f] - info[line[a + sz - 1].id].y; if (gain <= 0) return;
+          const key = [y, sz === cap ? 0 : 1, -gain];
+          if (!pick || key[0] < pick.key[0] || (key[0] === pick.key[0] && (key[1] < pick.key[1] || (key[1] === pick.key[1] && key[2] < pick.key[2])))) pick = {key, line, a, f, sz};
+        });
+        a += cap;
+      }
+    });
+    if (!pick) break;
+    const {line, a, f, sz} = pick, to = line.slice(a, a + sz).map(x => x.id), from = cur[f];
+    if (!moves[f]) moves[f] = {fam: f, from: [...from]};
+    from.forEach(id => own[id] = null); to.forEach(id => own[id] = f);
+    moves[f].to = to; cur[f] = to; dep[f] = depth(f);
+  }
+  return Object.values(moves);
+}
+function showFillPlan(mv) {
+  const map = {}; mv.forEach(m => m.to.forEach(id => map[id] = m.fam));
+  const text = `Propuesta: ${mv.length === 1 ? "1 familia que aún no llega sube" : mv.length + " familias que aún no llegan suben"} para ocupar sillas libres más cerca del escenario. `
+    + mv.slice(0, 3).map(m => `Familia ${m.fam} → ${describe(m.to)}`).join(". ") + (mv.length > 3 ? `. Y ${mv.length - 3} más` : "") + ".";
+  sel = null; moving = false; sugg = {type: "fill", moves: mv, ids: Object.keys(map), map, text}; setView("plan"); render();
+  setTimeout(() => { const el = document.querySelector(".seat.sug"); if (el) el.scrollIntoView({block: "center", inline: "center", behavior: "smooth"}); }, 200);
+}
+function showFill() {
+  const mv = fillPlan();
+  if (!mv.length) return alert("No hay huecos que llenar: las familias que aún no llegan ya están lo más cerca posible del escenario.");
+  showFillPlan(mv);
+}
+function offerFill() {   // después de mover, liberar o borrar: ofrece subir familias a los lugares que quedaron libres
+  const mv = fillPlan(); if (!mv.length) return;
+  if (confirm(`Quedaron sillas libres más cerca del escenario. ${mv.length === 1 ? "1 familia que aún no llega podría subir" : mv.length + " familias que aún no llegan podrían subir"} para ocuparlas. ¿Ver la propuesta?`)) showFillPlan(mv);
+}
+async function applyFill() {
+  const mv = sugg.moves, fromAll = new Set(mv.flatMap(m => m.from));
+  const stale = mv.some(m => satOf(m.fam) > 0 || m.from.some(id => !seats[id] || seats[id].family !== m.fam))
+    || mv.some(m => m.to.some(id => !seats[id] || (seats[id].family != null && !fromAll.has(id))));
+  if (stale) { sugg = null; render(); return alert("Algo cambió en el plano. Vuelve a pedir la propuesta."); }
+  if (!(await askPass())) return;
+  const rows = [];
+  mv.forEach(m => m.from.forEach(id => { seats[id] = {...seats[id], family: null}; rows.push({id}); }));
+  mv.forEach(m => m.to.forEach(id => { seats[id] = {...seats[id], family: m.fam}; rows.push({id}); }));
+  sugg = null; render(); await save(rows);
+}
+$("#fillBtn").onclick = showFill;
 
 /* ---- Mover una familia completa ---- */
 function lineOf(id) {
@@ -566,6 +637,7 @@ async function moveFamily(n, targetId) {
   blockers.forEach(b => { const r = plan(b, false); rows.push(...r.rows); if (r.left) lost.push(b); });
   sel = null; focusFam(n); render(); await save(rows);
   if (lost.length) alert(`No alcanzó lugar para toda la familia: ${lost.join(", ")}.`);
+  offerFill();
 }
 $("#moveBtn").onclick = () => { moving = !moving; render(); };
 function startDrag(e, id) {
@@ -753,7 +825,7 @@ async function delFams(list) {
   moving = false; render();
   if (rows.length) await save(rows);
   const {error} = await sb.from("families").delete().in("num", list);
-  if (error) alert("No se pudo borrar: " + error.message);
+  if (error) alert("No se pudo borrar: " + error.message); else offerFill();
 }
 $("#delAll").onclick = () => famList().length ? delFams(famList()) : alert("No hay familias que borrar.");
 
