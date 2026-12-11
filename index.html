@@ -187,11 +187,11 @@ const CFG = {
    extra: sillas que empiezan como "E" (extras), quedan atrás.
    Id de silla: A-0-L2 = columna A, mesa 0, lado izquierdo, silla 2 · A-gL0 / A-gR0 = silla compartida izquierda / derecha entre mesa 0 y 1 · A-top / A-bot = cabeceras */
 const LAYOUT = [
-  {id:"A", tables:9,  side:3, top:1, bot:1, gap:1, reserved:true,
+  {id:"A", tables:8,  side:3, top:1, bot:1, gap:1, reserved:true,
    extra:["A-top","A-0-L0","A-0-L1","A-0-R0","A-0-R1","A-0-R2"]},
-  {id:"B", tables:10, side:3, top:1, bot:1, gap:1, extra:[]},
-  {id:"C", tables:9,  side:3, top:1, bot:1, gap:1, extra:[]},
-  {id:"D", tables:8,  side:3, top:1, bot:1, gap:1, extra:[]}
+  {id:"B", tables:8,  side:3, top:1, bot:1, gap:1, extra:[]},
+  {id:"C", tables:8,  side:3, top:1, bot:1, gap:1, extra:[]},
+  {id:"D", tables:7,  side:3, top:1, bot:1, gap:1, extra:[]}
 ];
 document.documentElement.style.setProperty("--n", LAYOUT.length);
 
