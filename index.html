@@ -154,6 +154,7 @@ button.danger{color:#b42318;border-color:#f1b5ae}
       <button id="auto">Sentar familia</button>
       <button id="autoExtra">Sentar en extras</button>
       <button id="release">Liberar sillas</button>
+      <button id="surplus" hidden>Liberar sobrantes</button>
       <button id="autoAll" class="pri">Ubicar a todas las familias</button>
       <button id="fillBtn">Llenar huecos</button>
       <button id="resetAll">Reubicar todas desde cero</button>
@@ -333,6 +334,8 @@ function renderStats() {
 function renderBar() {
   const has = sel != null;
   ["auto", "autoExtra", "release", "moveBtn", "suggest"].forEach(i => $("#" + i).hidden = !has);
+  const sur = has && fams[sel] ? surplusSeats(sel).length : 0;
+  $("#surplus").hidden = !sur; $("#surplus").textContent = `Liberar ${sur} ${sur === 1 ? "sobrante" : "sobrantes"}`;
   $("#sugApply").hidden = $("#sugCancel").hidden = !sugg;
   $("#doneBtn").hidden = !(has || moving) || !!sugg;
   $("#editBtn").classList.toggle("on", editMode);
@@ -540,6 +543,22 @@ async function applySugg() {
 $("#suggest").onclick = () => showSuggest(sel);
 $("#sugApply").onclick = applySugg;
 $("#sugCancel").onclick = () => { sugg = null; render(); };
+
+/* ---- Sillas sobrantes: la familia tiene más sillas que personas ----
+   Se liberan primero las sillas extra (E) y luego las más lejanas al escenario, para que el resto siga junto. */
+function surplusSeats(n) {
+  const k = seatedOf(n) - fams[n].size; if (k <= 0) return [];
+  return Object.values(seats).filter(x => x.family === n && info[x.id])
+    .sort((a, b) => ((b.kind === "extra") - (a.kind === "extra")) || info[b.id].y - info[a.id].y).slice(0, k).map(x => x.id);
+}
+async function releaseSurplus(n) {
+  const ids = surplusSeats(n); if (!ids.length) return;
+  if (!(await askPass())) return;
+  writeSeats(ids.map(id => ({id, family: null})));
+  if ((fams[n].seated || 0) > fams[n].size) setFam(n, {seated: fams[n].size});
+  offerFill();
+}
+$("#surplus").onclick = () => releaseSurplus(sel);
 
 /* ---- Llenar huecos ----
    Cuando quedan sillas libres cerca del escenario (porque alguien se movió, se liberó o se borró),
@@ -776,6 +795,7 @@ function drawFam() {
     </div>
     <div class="where"><b>Dónde está</b>${loc.length ? loc.map(x => `<div>${x}</div>`).join("") : "<div>Todavía sin ubicar</div>"}</div>
     <div class="acts">
+      ${st > fm.size ? `<button class="pri" data-a="surplus">Liberar ${st - fm.size} ${st - fm.size === 1 ? "silla sobrante" : "sillas sobrantes"}</button>` : ""}
       ${st > 0 && sat < st ? '<button class="pri" data-a="tall">Sentar a todos</button>' : ""}
       ${st < fm.size ? '<button class="pri" data-a="auto">Ubicar en sillas</button><button data-a="extra">Usar sillas extra</button>' : ""}
       ${st > 0 ? '<button data-a="see">Ver en el plano</button><button data-a="move">Mover de lugar</button>' : ""}
@@ -790,7 +810,13 @@ $("#sheet").onclick = async e => {
   const k = b.dataset.a, n = modalFam, fm = fams[n]; if (!fm) return;
   const st = seatedOf(n), sat = satOf(n);
   if (k === "close") closeModal();
-  else if (k === "sm") setFam(n, {size: Math.max(1, fm.size - 1)});
+  else if (k === "sm") {
+    const ns = Math.max(1, fm.size - 1);
+    setFam(n, {size: ns, seated: Math.min(fm.seated || 0, ns)});
+    const extra = st - ns;
+    if (extra > 0 && confirm(`La familia ${n} ahora son ${ns} ${ns === 1 ? "persona" : "personas"} pero tiene ${st} sillas. ¿Liberar ${extra} ${extra === 1 ? "silla que ya no se necesita" : "sillas que ya no se necesitan"}?`)) releaseSurplus(n);
+  }
+  else if (k === "surplus") releaseSurplus(n);
   else if (k === "sp") setFam(n, {size: fm.size + 1});
   else if (k === "tm") setFam(n, {seated: Math.max(0, sat - 1)});
   else if (k === "tp") { if (sat >= st) alert(st ? "Todas las personas con silla ya están sentadas. Primero ubica a las que faltan." : "Primero ubica a la familia en sus sillas."); else setFam(n, {seated: sat + 1}); }
