@@ -61,7 +61,44 @@ main{overflow:auto;padding:20px}
 .seat{position:relative}
 .seat.seated::after{content:"✓";position:absolute;top:-5px;right:-5px;width:14px;height:14px;border-radius:50%;background:var(--ok);color:#fff;font-size:10px;line-height:14px}
 .lbl{font-size:11px;color:var(--mute)}
-@media(max-width:820px){#app{grid-template-columns:1fr;grid-template-rows:42vh 1fr;height:100vh}aside{border-right:0;border-bottom:1px solid var(--line)}}
+#app.show{display:grid}
+#tabs{display:none}
+.ov{position:fixed;inset:0;background:rgba(15,20,35,.5);display:flex;align-items:center;justify-content:center;z-index:200;padding:12px}
+.ov[hidden]{display:none}
+.ov .box,#sheet{background:#fff;border-radius:12px;padding:16px;width:min(440px,100%);display:grid;gap:12px}
+.ov input{padding:10px;border:1px solid var(--line);border-radius:6px}
+#modal{z-index:100}
+#sheet{max-height:88vh;overflow:auto;align-content:start}
+.sh-head{display:flex;gap:10px;align-items:center}
+.sh-head .chip{width:44px;height:44px;font-size:20px}
+.sh-head h2{margin:0;font-size:19px;flex:1}
+.x{border:0;font-size:22px;background:none;padding:4px 10px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
+.stepper{display:flex;gap:10px;align-items:center}
+.stepper button{width:42px;height:42px;font-size:20px;padding:0}
+.stepper b{min-width:1.6em;text-align:center;font-size:18px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acts button{padding:12px 8px}
+button.danger{color:#b42318;border-color:#f1b5ae}
+.where div{padding:2px 0}
+@media(max-width:820px){
+  #app.show{display:block;height:calc(100vh - 58px)}
+  #app aside,#app main{height:calc(100vh - 58px)}
+  #app aside{border-right:0}
+  #app[data-v="plan"] aside{display:none}
+  #app[data-v="list"] main{display:none}
+  .in #tabs{display:flex;position:fixed;bottom:0;left:0;right:0;height:58px;background:#fff;border-top:1px solid var(--line);z-index:20}
+  #tabs button{flex:1;border:0;border-radius:0;font-weight:700;font-size:16px}
+  #tabs button.on{color:var(--accent);box-shadow:inset 0 3px var(--accent)}
+  #modal{align-items:flex-end;padding:0}
+  #modal #sheet{border-radius:16px 16px 0 0;width:100%;max-height:85vh;padding-bottom:24px}
+  main{padding:10px}
+  #plan{gap:20px}
+  .tbl{grid-template-columns:auto 24px auto}
+  .seat{width:30px;height:28px;font-size:13px}
+  .bar button{padding:8px 10px}
+  .fam{padding:12px}
+}
 </style>
 </head>
 <body>
@@ -84,7 +121,7 @@ main{overflow:auto;padding:20px}
           <option value="unseated">Sin ubicar</option>
           <option value="missing">Les faltan lugares</option>
           <option value="arrived">Ya sentadas</option>
-          <option value="notarrived">Por llegar</option>
+          <option value="notarrived">Faltan por sentar</option>
         </select>
         <label class="row" style="flex:0 0 auto;align-items:center"><button id="csvbtn">Importar CSV</button></label>
         <button id="delAll" style="flex:0 0 auto">Borrar todas</button>
@@ -96,6 +133,7 @@ main{overflow:auto;padding:20px}
   <main>
     <div class="bar">
       <span id="hint"></span>
+      <button id="doneBtn" class="pri" hidden>Listo</button>
       <button id="moveBtn">Mover familia</button>
       <button id="auto">Sentar familia</button>
       <button id="autoExtra">Sentar en extras</button>
@@ -107,6 +145,9 @@ main{overflow:auto;padding:20px}
     <div id="plan"></div>
   </main>
 </div>
+
+<div id="modal" class="ov" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<nav id="tabs"><button id="tabList" class="on">Familias</button><button id="tabPlan">Plano</button></nav>
 
 <script>
 /* ============ 1) CONFIGURACIÓN (edita aquí) ============ */
@@ -134,7 +175,8 @@ const LAYOUT = [
 /* ============ Código ============ */
 const sb = supabase.createClient(CFG.URL, CFG.KEY);
 const $ = s => document.querySelector(s);
-let seats = {}, fams = {}, sel = null, editMode = false, moving = false, justDragged = false, drag = null;
+let seats = {}, fams = {}, sel = null, editMode = false, moving = false, justDragged = false, drag = null, hl = null, modalFam = null, marks = new Set();
+const CLAVE = "lolis"; // contraseña para acciones importantes (ubicar a todas, borrar todas)
 
 // Lista de todas las sillas definidas en LAYOUT
 const defs = [];
@@ -163,7 +205,7 @@ sb.auth.getSession().then(({data}) => { if (data.session) start(); });
 
 async function start() {
   $("#login").style.display = "none";
-  $("#app").style.display = "grid";
+  $("#app").classList.add("show"); document.body.classList.add("in"); setView("list");
   // Crea en la base las sillas nuevas que existan en LAYOUT
   const {data: ex} = await sb.from("seats").select("id");
   const have = new Set((ex || []).map(r => r.id));
@@ -195,18 +237,19 @@ function seatEl(id) {
   b.title = id; b.dataset.id = id;
   if (s.family != null) {
     b.classList.add("full");
-    const fm = fams[s.family];
-    if (fm && fm.arrived) { b.style.background = color(s.family); b.classList.add("seated"); }
+    if (marks.has(id)) { b.style.background = color(s.family); b.classList.add("seated"); }
     else { b.style.background = color(s.family, 93); b.style.border = `2px dashed ${s.kind === "extra" ? "#111" : color(s.family, 45)}`; b.classList.add("placed"); }
     b.textContent = s.family;
-    if (sel === s.family) b.classList.add("mine");
-    else if (sel != null) b.classList.add("dim");
+    const focus = sel != null ? sel : hl;
+    if (focus === s.family) b.classList.add("mine");
+    else if (focus != null) b.classList.add("dim");
   } else b.textContent = s.kind === "extra" ? "E" : "";
   b.onclick = () => clickSeat(id);
   b.onpointerdown = e => startDrag(e, id);
   return b;
 }
 function renderPlan() {
+  marks = computeMarks();
   const plan = $("#plan"); plan.innerHTML = ""; plan.classList.toggle("edit", editMode);
   LAYOUT.forEach(g => {
     const col = document.createElement("div"); col.className = "grp";
@@ -229,30 +272,19 @@ function renderPlan() {
 function renderList() {
   const q = $("#q").value.trim(), f = $("#filter").value, box = $("#list"); box.innerHTML = "";
   famList().forEach(n => {
-    const fm = fams[n], st = seatedOf(n);
+    const fm = fams[n], st = seatedOf(n), sat = satOf(n);
     if (q && !String(n).includes(q)) return;
     if (f === "unseated" && st > 0) return;
     if (f === "missing" && st >= fm.size) return;
-    if (f === "arrived" && !fm.arrived) return;
-    if (f === "notarrived" && fm.arrived) return;
+    if (f === "arrived" && sat < fm.size) return;
+    if (f === "notarrived" && sat >= fm.size) return;
     const d = document.createElement("div");
-    d.className = "fam" + (sel === n ? " sel" : "");
-    const state = `<span class="${st === fm.size ? "ok" : "miss"}">${st}/${fm.size} ubicados</span> · <b>${fm.arrived ? "sentada ✓" : "por llegar"}</b>`;
+    d.className = "fam"; d.tabIndex = 0;
+    const sitting = sat >= fm.size ? "<b class='ok'>sentada ✓</b>" : sat > 0 ? `<b>${sat}/${fm.size} sentados</b>` : "por llegar";
     d.innerHTML = `<div class="chip" style="background:${color(n)}">${n}</div>
-      <div>Familia ${n}<small>${state}${st ? " · " + where(n) : ""}</small></div>
-      <div class="ctl"><button data-a="m" aria-label="Menos personas">−</button><b>${fm.size}</b><button data-a="p" aria-label="Más personas">+</button>
-      <input type="checkbox" data-a="c" ${fm.arrived ? "checked" : ""} aria-label="Ya está sentada" title="Marcar como sentada"><button data-a="d" aria-label="Borrar familia" title="Borrar familia">✕</button></div>`;
-    d.onclick = e => {
-      const a = e.target.dataset.a;
-      if (a === "m") setFam(n, {size: Math.max(1, fm.size - 1)});
-      else if (a === "p") setFam(n, {size: fm.size + 1});
-      else if (a === "c") {
-        if (e.target.checked && !st) { e.target.checked = false; alert("Primero ubica a la familia en sus sillas."); }
-        else setFam(n, {arrived: e.target.checked});
-      }
-      else if (a === "d") delFams([n]);
-      else { sel = sel === n ? null : n; moving = false; render(); }
-    };
+      <div>Familia ${n} · ${fm.size} ${fm.size === 1 ? "persona" : "personas"}<small><span class="${st === fm.size ? "ok" : "miss"}">${st === 0 ? "sin ubicar" : st + "/" + fm.size + " ubicados"}</span> · ${sitting}</small></div><span>›</span>`;
+    d.onclick = () => openFam(n);
+    d.onkeydown = e => { if (e.key === "Enter") openFam(n); };
     box.append(d);
   });
   if (!box.children.length) box.innerHTML = `<p style="padding:16px;color:var(--mute)">${famList().length ? "Ninguna familia coincide." : "Importa un CSV con dos columnas: familia,personas."}</p>`;
@@ -260,22 +292,23 @@ function renderList() {
 function renderStats() {
   const all = Object.values(fams), people = all.reduce((a, f) => a + f.size, 0);
   const seated = Object.values(seats).filter(s => s.family != null).length;
-  const sat = Object.values(seats).filter(x => x.family != null && fams[x.family] && fams[x.family].arrived).length;
+  const sat = famList().reduce((a, n) => a + satOf(n), 0);
   const free = defs.filter(d => seats[d.id] && seats[d.id].family == null && seats[d.id].kind !== "extra").length;
   $("#stats").innerHTML = [[people, "personas"], [seated, "ubicadas"], [sat, "sentadas"], [free, "libres"]]
     .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
 }
 function renderBar() {
   const has = sel != null;
-  ["auto", "autoExtra", "release", "moveBtn"].forEach(i => $("#" + i).disabled = !has);
+  ["auto", "autoExtra", "release", "moveBtn"].forEach(i => $("#" + i).hidden = !has);
+  $("#doneBtn").hidden = !(has || moving);
   $("#editBtn").classList.toggle("on", editMode);
   $("#moveBtn").classList.toggle("on", moving);
   $("#hint").textContent = editMode ? "Modo editar: toca una silla para marcarla o desmarcarla como extra (E)."
     : moving ? "Toca la silla donde debe EMPEZAR la familia (se acomoda hacia abajo en esa fila)."
     : has ? `Familia ${sel} seleccionada. Toca una silla para sentarla, o arrastra la familia con el mouse. Toca una silla suya para liberarla.`
-    : "Elige una familia o toca una silla ocupada. Silla punteada = ubicada (reservada). Silla sólida con ✓ = ya sentada.";
+    : "Toca una familia para ver sus datos. Silla punteada = ubicada. Silla sólida con ✓ = sentada.";
 }
-let raf; function render() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { renderPlan(); renderList(); renderStats(); renderBar(); }); }
+let raf; function render() { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { renderPlan(); renderList(); renderStats(); renderBar(); if (modalFam != null) drawFam(); }); }
 $("#q").oninput = $("#filter").onchange = renderList;
 
 /* ---- Acciones ---- */
@@ -286,14 +319,19 @@ async function writeSeats(rows) {
 }
 async function setFam(n, patch) {
   fams[n] = {...fams[n], ...patch}; render();
-  await sb.from("families").update(patch).eq("num", n);
+  const {error} = await sb.from("families").update(patch).eq("num", n);
+  if (error) alert("No se pudo guardar: " + error.message + (/seated/.test(error.message) ? "\nFalta ejecutar el SQL nuevo en Supabase." : ""));
 }
 function clickSeat(id) {
   const s = seats[id]; if (!s || justDragged) return;
   if (moving) { moving = false; moveFamily(sel, id); return; }
   if (editMode) return writeSeats([{id, kind: s.kind === "extra" ? "normal" : "extra"}]);
-  if (sel == null) { if (s.family != null) { sel = s.family; render(); } return; }
-  if (s.family === sel) return writeSeats([{id, family: null}]);
+  if (sel == null) { if (s.family != null) openFam(s.family); return; }
+  if (s.family === sel) {
+    writeSeats([{id, family: null}]);
+    if (satOf(sel) > seatedOf(sel)) setFam(sel, {seated: seatedOf(sel)});
+    return;
+  }
   if (s.family != null && !confirm(`Esta silla es de la familia ${s.family}. ¿Reemplazar por la familia ${sel}?`)) return;
   if (seatedOf(sel) >= fams[sel].size && !confirm(`La familia ${sel} ya tiene todos sus lugares. ¿Sentar a una persona más?`)) return;
   writeSeats([{id, family: sel}]);
@@ -376,7 +414,12 @@ $("#auto").onclick = async () => {
   else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
 };
 $("#autoExtra").onclick = async () => { const r = await autoSeat(sel, true); if (r.left) alert(`No hay suficientes sillas extra (faltaron ${r.left}).`); };
-$("#release").onclick = () => writeSeats(Object.values(seats).filter(s => s.family === sel).map(s => ({id: s.id, family: null})));
+function releaseFam(n) {
+  writeSeats(Object.values(seats).filter(x => x.family === n).map(x => ({id: x.id, family: null})));
+  setFam(n, {seated: 0});
+}
+$("#release").onclick = () => releaseFam(sel);
+$("#doneBtn").onclick = () => { sel = null; moving = false; render(); };
 /* ---- Mover una familia completa ---- */
 function lineOf(id) {
   const p = id.split("-"), g = LAYOUT.find(x => x.id === p[0]);
@@ -391,7 +434,7 @@ async function moveFamily(n, targetId) {
   const mine = Object.values(seats).filter(s => s.family === n).map(s => s.id), cnt = mine.length;
   if (!cnt) return alert("Esa familia aún no está sentada.");
   if (line.length < cnt) return alert("No cabe en esa fila.");
-  if (fams[n] && fams[n].arrived && !confirm(`La familia ${n} ya está sentada. ¿Moverla de lugar?`)) return;
+  if (satOf(n) > 0 && !confirm(`La familia ${n} ya tiene personas sentadas. ¿Moverla de lugar?`)) return;
   const a = Math.min(line.indexOf(targetId), line.length - cnt), win = line.slice(a, a + cnt);
   const blockers = [...new Set(win.map(id => seats[id] && seats[id].family).filter(f => f != null && f !== n))];
   if (blockers.length && !confirm(`Ahí están las familias ${blockers.join(", ")}. Se les buscará otro lugar. ¿Continuar?`)) return;
@@ -401,7 +444,7 @@ async function moveFamily(n, targetId) {
   win.forEach(id => { seats[id] = {...seats[id], family: n}; rows.push({id}); });
   const lost = [];
   blockers.forEach(b => { const r = plan(b, false); rows.push(...r.rows); if (r.left) lost.push(b); });
-  sel = n; render(); await save(rows);
+  sel = null; focusFam(n); render(); await save(rows);
   if (lost.length) alert(`No alcanzó lugar para toda la familia: ${lost.join(", ")}.`);
 }
 $("#moveBtn").onclick = () => { moving = !moving; render(); };
@@ -465,10 +508,11 @@ function placeRun(run, chosen, rows) {
 }
 async function placeAll(reset) {
   if (!famList().length) return alert("Primero importa el CSV de familias.");
+  if (!(await askPass())) return;
   if (!confirm(reset ? "Esto borra los lugares asignados y vuelve a ubicar a todas las familias que aún no están sentadas. Las ya sentadas no se mueven. ¿Continuar?"
                      : "¿Ubicar a todas las familias que aún no tienen sillas?")) return;
   const rows = [], mixed = [], short = [];
-  if (reset) Object.values(seats).filter(s => s.family != null && !(fams[s.family] && fams[s.family].arrived)).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
+  if (reset) Object.values(seats).filter(s => s.family != null && !(fams[s.family] && satOf(s.family) > 0)).forEach(s => { seats[s.id] = {...s, family: null}; rows.push({id: s.id}); });
   let pool = famList().filter(n => seatedOf(n) === 0).map(n => ({n, size: fams[n].size}))
     .sort((a, b) => b.size - a.size || a.n - b.n);
   for (const run of getRuns().sort((x, y) => y.length - x.length)) {
@@ -489,8 +533,100 @@ $("#autoAll").onclick = () => placeAll(false);
 $("#resetAll").onclick = () => placeAll(true);
 $("#editBtn").onclick = () => { editMode = !editMode; render(); };
 
+/* ---- Datos auxiliares ---- */
+const order = {}; defs.forEach((d, i) => order[d.id] = i);
+const satOf = n => fams[n] ? Math.min(fams[n].seated || 0, seatedOf(n)) : 0;
+function computeMarks() {   // qué sillas se ven como "sentadas": las primeras de cada familia, según su cantidad sentada
+  const m = new Set(), by = {};
+  Object.values(seats).forEach(s => { if (s.family != null && order[s.id] !== undefined) (by[s.family] = by[s.family] || []).push(s.id); });
+  Object.keys(by).forEach(n => {
+    const k = fams[n] ? (fams[n].seated || 0) : 0;
+    by[n].sort((a, b) => order[a] - order[b]).slice(0, k).forEach(id => m.add(id));
+  });
+  return m;
+}
+function whereList(n) {
+  const c = {};
+  Object.values(seats).forEach(s => {
+    if (s.family !== n) return;
+    const p = s.id.split("-");
+    const k = p.length === 3 ? `Mesa ${p[0]}-${+p[1] + 1}, lado ${p[2][0] === "L" ? "izquierdo" : "derecho"}` : `Cabecera de la columna ${p[0]}`;
+    c[k] = (c[k] || 0) + 1;
+  });
+  return Object.entries(c).sort().map(([k, v]) => `${k}: ${v} ${v === 1 ? "silla" : "sillas"}`);
+}
+function focusFam(n) { hl = n; setTimeout(() => { if (hl === n) { hl = null; render(); } }, 6000); }
+function setView(v) {
+  $("#app").dataset.v = v;
+  $("#tabList").classList.toggle("on", v === "list"); $("#tabPlan").classList.toggle("on", v === "plan");
+}
+$("#tabList").onclick = () => setView("list"); $("#tabPlan").onclick = () => setView("plan");
+
+/* ---- Contraseña para acciones importantes ---- */
+function askPass() {
+  return new Promise(res => {
+    const ov = document.createElement("div"); ov.className = "ov"; ov.style.zIndex = 300;
+    ov.innerHTML = `<div class="box"><b>Contraseña requerida</b><span>Esta acción cambia a muchas familias a la vez.</span>
+      <input type="password" placeholder="Contraseña" autocomplete="off"><span class="err" style="color:#b42318;min-height:1.2em"></span>
+      <div class="acts"><button data-r="0">Cancelar</button><button class="pri" data-r="1">Continuar</button></div></div>`;
+    document.body.append(ov);
+    const i = ov.querySelector("input"); i.focus();
+    const done = v => { ov.remove(); res(v); };
+    const go = () => { if (i.value === CLAVE) done(true); else { ov.querySelector(".err").textContent = "Contraseña incorrecta."; i.select(); } };
+    ov.onclick = e => { const r = e.target.dataset.r; if (r === "0" || e.target === ov) done(false); else if (r === "1") go(); };
+    i.onkeydown = e => { if (e.key === "Enter") go(); else if (e.key === "Escape") done(false); };
+  });
+}
+
+/* ---- Ventana emergente de una familia ---- */
+function openFam(n) { modalFam = n; $("#modal").hidden = false; drawFam(); }
+function closeModal() { modalFam = null; $("#modal").hidden = true; $("#sheet").innerHTML = ""; }
+$("#modal").onclick = e => { if (e.target.id === "modal") closeModal(); };
+function drawFam() {
+  const n = modalFam, fm = fams[n]; if (!fm) return closeModal();
+  const st = seatedOf(n), sat = satOf(n), loc = whereList(n);
+  $("#sheet").innerHTML = `
+    <div class="sh-head"><div class="chip" style="background:${color(n)}">${n}</div><h2>Familia ${n}</h2><button class="x" data-a="close" aria-label="Cerrar">✕</button></div>
+    <div class="kv">
+      <span>Personas en la familia</span><div class="stepper"><button data-a="sm" aria-label="Una persona menos">−</button><b>${fm.size}</b><button data-a="sp" aria-label="Una persona más">+</button></div>
+      <span>Con silla asignada</span><b>${st} de ${fm.size}</b>
+      <span>Ya sentadas</span><div class="stepper"><button data-a="tm" aria-label="Una menos sentada">−</button><b>${sat}</b><button data-a="tp" aria-label="Una más sentada">+</button></div>
+    </div>
+    <div class="where"><b>Dónde está</b>${loc.length ? loc.map(x => `<div>${x}</div>`).join("") : "<div>Todavía sin ubicar</div>"}</div>
+    <div class="acts">
+      ${st > 0 && sat < st ? '<button class="pri" data-a="tall">Sentar a todos</button>' : ""}
+      ${st < fm.size ? '<button class="pri" data-a="auto">Ubicar en sillas</button><button data-a="extra">Usar sillas extra</button>' : ""}
+      ${st > 0 ? '<button data-a="see">Ver en el plano</button><button data-a="move">Mover de lugar</button>' : ""}
+      <button data-a="manual">Elegir sillas a mano</button>
+      ${st > 0 ? '<button data-a="free">Liberar sillas</button>' : ""}
+      <button class="danger" data-a="del">Borrar familia</button>
+    </div>`;
+}
+$("#sheet").onclick = async e => {
+  const b = e.target.closest("[data-a]"); if (!b) return;
+  const k = b.dataset.a, n = modalFam, fm = fams[n]; if (!fm) return;
+  const st = seatedOf(n), sat = satOf(n);
+  if (k === "close") closeModal();
+  else if (k === "sm") setFam(n, {size: Math.max(1, fm.size - 1)});
+  else if (k === "sp") setFam(n, {size: fm.size + 1});
+  else if (k === "tm") setFam(n, {seated: Math.max(0, sat - 1)});
+  else if (k === "tp") { if (sat >= st) alert(st ? "Todas las personas con silla ya están sentadas. Primero ubica a las que faltan." : "Primero ubica a la familia en sus sillas."); else setFam(n, {seated: sat + 1}); }
+  else if (k === "tall") setFam(n, {seated: st});
+  else if (k === "auto" || k === "extra") {
+    const r = await autoSeat(n, k === "extra");
+    if (r.left) alert(`Faltaron ${r.left} lugares.${k === "auto" ? ' Prueba "Usar sillas extra" o muévelos a mano.' : ""}`);
+    else if (r.mixed) alert("No había una fila libre del mismo lado: quedaron en lados opuestos.");
+  }
+  else if (k === "see") { closeModal(); setView("plan"); focusFam(n); render(); setTimeout(() => { const el = document.querySelector(".seat.mine"); if (el) el.scrollIntoView({block: "center", inline: "center", behavior: "smooth"}); }, 200); }
+  else if (k === "manual") { sel = n; moving = false; closeModal(); setView("plan"); render(); }
+  else if (k === "move") { sel = n; moving = true; closeModal(); setView("plan"); render(); }
+  else if (k === "free") { if (confirm(`¿Liberar las sillas de la familia ${n}?`)) releaseFam(n); }
+  else if (k === "del") { await delFams([n]); }
+};
+
 /* ---- Borrar familias (liberan sus sillas) ---- */
 async function delFams(list) {
+  if (list.length > 1 && !(await askPass())) return;
   const all = list.length === famList().length && list.length > 1;
   const msg = list.length === 1
     ? `¿Borrar la familia ${list[0]}? Sus sillas quedarán libres.`
